@@ -89,6 +89,7 @@ class UserRelationshipControllerHttpAuthzTest {
     @Test
     void blocks_anonymous_is401_neverReachesController() {
         lenient().when(directory.displayNameFor(any(), any())).thenReturn("name");
+        lenient().when(directory.warmNames(any(), any())).thenReturn(Mono.empty());
 
         web.get().uri("/api/relationships/blocks")
                 .exchange()
@@ -102,6 +103,7 @@ class UserRelationshipControllerHttpAuthzTest {
     @Test
     void friends_anonymous_is401_neverReachesController() {
         lenient().when(directory.displayNameFor(any(), any())).thenReturn("name");
+        lenient().when(directory.warmNames(any(), any())).thenReturn(Mono.empty());
 
         web.get().uri("/api/relationships/friends")
                 .exchange()
@@ -116,6 +118,7 @@ class UserRelationshipControllerHttpAuthzTest {
         // alice has one block (bob). The list is fetched for "alice" — the
         // subject — and there is no way to request "carol"'s list.
         lenient().when(directory.displayNameFor(any(), any())).thenReturn("name");
+        lenient().when(directory.warmNames(any(), any())).thenReturn(Mono.empty());
         when(service.blockList(eq("alice"))).thenReturn(Flux.just(block("alice", "bob")));
 
         web.mutateWith(SecuritySliceSupport.user("alice"))
@@ -132,6 +135,7 @@ class UserRelationshipControllerHttpAuthzTest {
     @Test
     void blocks_differentCaller_getsOwnListOnly() {
         lenient().when(directory.displayNameFor(any(), any())).thenReturn("name");
+        lenient().when(directory.warmNames(any(), any())).thenReturn(Mono.empty());
         when(service.blockList(eq("carol"))).thenReturn(Flux.empty());
 
         web.mutateWith(SecuritySliceSupport.user("carol"))
@@ -149,6 +153,7 @@ class UserRelationshipControllerHttpAuthzTest {
     @Test
     void blockAdd_actsAsJwtSubjectNotBodyUser() {
         lenient().when(directory.displayNameFor(any(), any())).thenReturn("name");
+        lenient().when(directory.warmNames(any(), any())).thenReturn(Mono.empty());
         when(directory.resolveOrPassthrough(eq("victim"), any())).thenReturn(Mono.just("victim-id"));
         when(service.block(eq("alice"), eq("victim-id")))
                 .thenReturn(Mono.just(block("alice", "victim-id")));
@@ -196,6 +201,7 @@ class UserRelationshipControllerHttpAuthzTest {
     @Test
     void friendRequest_actsAsJwtSubject() {
         lenient().when(directory.displayNameFor(any(), any())).thenReturn("name");
+        lenient().when(directory.warmNames(any(), any())).thenReturn(Mono.empty());
         when(directory.resolveOrPassthrough(eq("target"), any())).thenReturn(Mono.just("target-id"));
         when(service.requestFriend(eq("alice"), eq("target-id")))
                 .thenReturn(Mono.just(block("alice", "target-id")));

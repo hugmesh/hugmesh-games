@@ -131,6 +131,42 @@ class UserDirectoryServiceTwoRealmTest {
     }
 
     @Test
+    void aNameResolvedByLookupAlsoTeachesTheReverseMapping_soListsShowNamesNotIds() {
+        UserDirectoryService d = twoRealms(false);
+        String id = "11111111-2222-3333-4444-555555555555";
+        StepVerifier.create(d.resolveByName("alice", GAMES)).expectNext("games-alice-id").verifyComplete();
+
+        assertThat(d.displayNameFor("games-alice-id", GAMES)).isEqualTo("alice");
+        assertThat(d.displayNameFor(id, GAMES)).as("an id never looked up stays an id").isEqualTo(id);
+    }
+
+    @Test
+    void warmNamesLearnsTheNamesOfUnknownIds_askingCasdoorByUserId_andOnlyForTheCallersRealm() {
+        UserDirectoryService d = twoRealms(true);
+        String id = "11111111-2222-3333-4444-555555555555";
+
+        StepVerifier.create(d.warmNames(java.util.List.of(id, "not-a-uuid", id), GAMES)).verifyComplete();
+
+        assertThat(gamesCasdoor.requests).anyMatch(u -> u.contains("/api/get-user") && u.contains("userId=" + id));
+        assertThat(gamesCasdoor.requests.stream().filter(u -> u.contains("userId=")).count()).as("each id once").isEqualTo(1);
+        assertThat(meshCasdoor.requests).isEmpty();
+        assertThat(d.displayNameFor(id, GAMES)).as("the fake answers with the id as data.id, no name: stays an id").isEqualTo(id);
+    }
+
+    @Test
+    void warmNamesAsksNothingForKnownIdsNoClientOrAnEmptyList() {
+        UserDirectoryService d = twoRealms(false);
+        String known = "aaaaaaaa-2222-3333-4444-555555555555";
+        d.cacheLogin(GAMES, "alice", known);
+        StepVerifier.create(d.warmNames(java.util.List.of(known), GAMES)).verifyComplete();
+        StepVerifier.create(d.warmNames(java.util.List.of("bbbbbbbb-2222-3333-4444-555555555555"), MESH)).verifyComplete();   // no mesh client
+        StepVerifier.create(d.warmNames(java.util.List.of(), GAMES)).verifyComplete();
+        StepVerifier.create(d.warmNames(null, GAMES)).verifyComplete();
+        assertThat(gamesCasdoor.requests).isEmpty();
+        assertThat(meshCasdoor.requests).isEmpty();
+    }
+
+    @Test
     void anUnknownIssuer_reachesNoCasdoor() {
         UserDirectoryService d = twoRealms(true);
         StepVerifier.create(d.resolveByName("alice", "https://id.other.example")).verifyComplete();
