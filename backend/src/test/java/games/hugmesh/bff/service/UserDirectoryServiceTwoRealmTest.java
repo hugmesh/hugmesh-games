@@ -118,6 +118,19 @@ class UserDirectoryServiceTwoRealmTest {
     }
 
     @Test
+    void theGetUserLookupCarriesTheIdCasdoorThreeReads_andStillOwnerAndName() {
+        UserDirectoryService d = twoRealms(true);
+
+        StepVerifier.create(d.resolveByName("alice", GAMES)).expectNext("games-alice-id").verifyComplete();
+        StepVerifier.create(d.resolveByName("bob-2", MESH)).expectNext("mesh-alice-id").verifyComplete();
+
+        // Casdoor 3.x answers owner+name alone with "wrong token count for ID": the request must name id=owner/name
+        assertThat(gamesCasdoor.requests).anyMatch(u -> u.contains("/api/get-user") && u.contains("id=threewizards/alice")
+                && u.contains("owner=threewizards") && u.contains("name=alice"));
+        assertThat(meshCasdoor.requests).anyMatch(u -> u.contains("/api/get-user") && u.contains("id=hugmesh/bob-2"));
+    }
+
+    @Test
     void anUnknownIssuer_reachesNoCasdoor() {
         UserDirectoryService d = twoRealms(true);
         StepVerifier.create(d.resolveByName("alice", "https://id.other.example")).verifyComplete();
