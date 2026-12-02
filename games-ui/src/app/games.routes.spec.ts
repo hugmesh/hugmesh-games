@@ -8,6 +8,7 @@ import { GAMES_ADMIN_ROUTES } from './games-admin.routes';
 import { GAMES_ROUTES } from './games.routes';
 import { GamesCatalogComponent } from './catalog.component';
 import { GamePlayComponent } from './play.component';
+import { FriendsComponent } from './friends.component';
 import { GamesAdminShellComponent } from './admin-shell.component';
 import { NEW_TAB_SLUGS, WEB_NATIVE_SLUGS, bundleUrl } from './games.constants';
 
@@ -21,10 +22,11 @@ class HostStub {}
  * host's mount so the shell's root router resolves it under /games(/admin).
  */
 describe('exposed route constants', () => {
-  it('GAMES_ROUTES mounts the catalog at "" and play at "play/:slug"', () => {
-    expect(GAMES_ROUTES.map((r) => r.path)).toEqual(['', 'play/:slug']);
+  it('GAMES_ROUTES mounts the catalog at "", play at "play/:slug" and the Friends panel at "friends"', () => {
+    expect(GAMES_ROUTES.map((r) => r.path)).toEqual(['', 'play/:slug', 'friends']);
     expect(GAMES_ROUTES[0].component).toBe(GamesCatalogComponent);
     expect(GAMES_ROUTES[1].component).toBe(GamePlayComponent);
+    expect(GAMES_ROUTES[2].component).toBe(FriendsComponent);
   });
 
   it('GAMES_ADMIN_ROUTES is one shell with the five admin children', () => {
