@@ -61,12 +61,6 @@ export class UserPickerComponent implements ControlValueAccessor, OnDestroy {
   @Input() testId: string | null = null;
   @Input() placeholder = 'username';
   @Input() describedBy: string | null = '';
-  /**
-   * What choosing a person fills in. 'username' (default) for the friend boxes; 'subject' for the access-grant box,
-   * whose rule keys on the Casdoor subject id. 'subject' lists only people the directory returned a subject for,
-   * which it does only for callers who manage grants (anyone else sees no suggestions and types the id).
-   */
-  @Input() valueField: 'username' | 'subject' = 'username';
   /** Fired when Enter is pressed and no option is highlighted: the parent's own submit. */
   @Output() enterKey = new EventEmitter<void>();
   /** Fired with the chosen person when an option is picked. */
@@ -130,9 +124,8 @@ export class UserPickerComponent implements ControlValueAccessor, OnDestroy {
 
   pick(u: MeshUser, ev?: Event): void {
     ev?.preventDefault();   // keep focus in the box (a mousedown would blur it first)
-    const chosen = this.valueField === 'subject' ? (u.subject ?? u.username) : u.username;
-    this.value.set(chosen);
-    this.onChange(chosen);
+    this.value.set(u.username);
+    this.onChange(u.username);
     this.close();
     this.status.set(`${u.username} selected`);
     this.picked.emit(u);
@@ -142,9 +135,7 @@ export class UserPickerComponent implements ControlValueAccessor, OnDestroy {
     this.api.search(frag).subscribe({
       next: (rows) => {
         if (mine !== this.seq) return;   // a newer keystroke owns the list
-        const usable = [...(rows ?? [])]
-          .filter((r) => !!r.username && (this.valueField !== 'subject' || !!r.subject))
-          .sort(byRoleThenName);
+        const usable = [...(rows ?? [])].filter((r) => !!r.username).sort(byRoleThenName);
         this.results.set(usable);
         this.active.set(-1);
         this.open.set(usable.length > 0);

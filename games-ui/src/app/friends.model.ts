@@ -36,10 +36,6 @@ export interface MeshUser {
   matrixLocalpart: string | null;
   domain: string | null;
   roleGroup: RoleGroup;
-  /** The Casdoor subject id access rules key on; present ONLY when the caller manages grants. */
-  subject?: string | null;
-  /** provider:handle (wiki, tube, owncast grants); present ONLY when the caller manages grants. */
-  identity?: string | null;
 }
 
 export interface Person {
