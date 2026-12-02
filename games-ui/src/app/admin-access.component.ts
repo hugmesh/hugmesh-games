@@ -1,4 +1,3 @@
-import { UserPickerComponent } from './user-picker.component';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiFailure, Game, GameAccessRule, GamesApiService, RoleSummary, classifyFailure, refusedBy } from './games-api.service';
@@ -23,7 +22,7 @@ export type AccessScope = 'all' | 'role' | 'user';
 @Component({
   selector: 'hug-games-admin-access',
   standalone: true,
-  imports: [FormsModule, GamesAdminForbiddenComponent, GamesUnreachableComponent, UserPickerComponent],
+  imports: [FormsModule, GamesAdminForbiddenComponent, GamesUnreachableComponent],
   templateUrl: './admin-access.component.html',
   styleUrl: './admin-access.component.scss',
 })

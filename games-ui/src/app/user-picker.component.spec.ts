@@ -19,15 +19,6 @@ class HostComponent {
 
 const row = (username: string, roleGroup: MeshUser['roleGroup'], domain: string | null = 'brandx'): MeshUser => ({ username, matrixLocalpart: username, domain, roleGroup });
 
-@Component({
-  standalone: true,
-  imports: [FormsModule, UserPickerComponent],
-  template: `<hug-games-user-picker inputId="grant" valueField="subject" [(ngModel)]="who" />`,
-})
-class SubjectHostComponent {
-  who = '';
-}
-
 describe('UserPickerComponent (games)', () => {
   let fixture: ComponentFixture<HostComponent>;
   let http: HttpTestingController;
@@ -39,46 +30,13 @@ describe('UserPickerComponent (games)', () => {
   const search = () => http.expectOne((r) => r.url === '/bff/user/directory/search');
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [HostComponent, SubjectHostComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [HostComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(HostComponent);
     host = fixture.componentInstance;
     fixture.detectChanges();
   });
   afterEach(() => http.verify());
-
-  describe("valueField 'subject' (the access-grant box)", () => {
-    let sfix: ComponentFixture<SubjectHostComponent>;
-    const sinput = (): HTMLInputElement => sfix.nativeElement.querySelector('input');
-    const stype = (text: string) => { sinput().value = text; sinput().dispatchEvent(new Event('input')); sfix.detectChanges(); };
-    const withSubject = (username: string, subject: string | null): MeshUser => ({ ...row(username, 'member'), subject });
-
-    beforeEach(() => { sfix = TestBed.createComponent(SubjectHostComponent); sfix.detectChanges(); });
-
-    it('lists only people it has a subject for and fills the box with the subject, not the name', fakeAsync(() => {
-      stype('al'); tick(DEBOUNCE_MS + 1);
-      search().flush([withSubject('alice', '8257e529-0000'), withSubject('alina', null)]);
-      sfix.detectChanges();
-      const options: HTMLElement[] = Array.from(sfix.nativeElement.querySelectorAll('[role=option]'));
-      expect(options.map((o) => o.querySelector('.name')!.textContent)).toEqual(['alice']);
-      options[0].dispatchEvent(new MouseEvent('mousedown', { cancelable: true }));
-      sfix.detectChanges();
-      expect(sfix.componentInstance.who).toBe('8257e529-0000');
-      flush();
-    }));
-
-    it('offers nothing to a caller the directory returned no subjects to, and a pasted id still works', fakeAsync(() => {
-      stype('al'); tick(DEBOUNCE_MS + 1);
-      search().flush([withSubject('alice', null)]);
-      sfix.detectChanges();
-      expect(sfix.nativeElement.querySelector('[role=listbox]')).toBeNull();
-      stype('8257e529-aaaa');
-      expect(sfix.componentInstance.who).toBe('8257e529-aaaa');
-      tick(DEBOUNCE_MS + 1);
-      search().flush([]);
-      flush();
-    }));
-  });
 
   it('keeps the id and test id on the inner combobox input', () => {
     expect(input().id).toBe('who');
