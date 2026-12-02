@@ -80,19 +80,19 @@ public class UserRelationshipController {
     @Operation(summary = "List the caller's mutual friends")
     @GetMapping("/friends")
     public Flux<UserRelationshipDto> friends(@AuthenticationPrincipal Jwt jwt) {
-        return named(service.friendList(me(jwt)), jwt);
+        return service.friendList(me(jwt)).map(r -> decorate(r, jwt));
     }
 
     @Operation(summary = "List incoming friend requests")
     @GetMapping("/friends/incoming")
     public Flux<UserRelationshipDto> incoming(@AuthenticationPrincipal Jwt jwt) {
-        return named(service.incomingRequests(me(jwt)), jwt);
+        return service.incomingRequests(me(jwt)).map(r -> decorate(r, jwt));
     }
 
     @Operation(summary = "List outgoing friend requests")
     @GetMapping("/friends/outgoing")
     public Flux<UserRelationshipDto> outgoing(@AuthenticationPrincipal Jwt jwt) {
-        return named(service.outgoingRequests(me(jwt)), jwt);
+        return service.outgoingRequests(me(jwt)).map(r -> decorate(r, jwt));
     }
 
     @Operation(summary = "Send a friend request (auto-accepts if a reciprocal request already exists)")
@@ -122,7 +122,7 @@ public class UserRelationshipController {
     @Operation(summary = "List users the caller has blocked")
     @GetMapping("/blocks")
     public Flux<UserRelationshipDto> blocks(@AuthenticationPrincipal Jwt jwt) {
-        return named(service.blockList(me(jwt)), jwt);
+        return service.blockList(me(jwt)).map(r -> decorate(r, jwt));
     }
 
     @Operation(summary = "Block a user (publishers and admins are not blockable)")
@@ -143,22 +143,6 @@ public class UserRelationshipController {
 
     /** Wrap a {@link UserRelationship} with display names for the UI, as this viewer
      *  should read them. */
-    /**
-     * Decorate a list, first learning the names of anyone in it the directory does not know yet, so the rows show
-     * names and not Casdoor ids (see {@link UserDirectoryService#warmNames}).
-     */
-    private Flux<UserRelationshipDto> named(Flux<UserRelationship> rows, Jwt viewer) {
-        return rows.collectList().flatMapMany(list -> {
-            java.util.List<String> ids = new java.util.ArrayList<>();
-            for (UserRelationship r : list) {
-                ids.add(r.getUserCasdoorId());
-                ids.add(r.getOtherCasdoorId());
-            }
-            return directory.warmNames(ids, issuerOf(viewer))
-                    .thenMany(Flux.fromIterable(list).map(r -> decorate(r, viewer)));
-        });
-    }
-
     private UserRelationshipDto decorate(UserRelationship r, Jwt viewer) {
         return UserRelationshipDto.from(
                 r,
