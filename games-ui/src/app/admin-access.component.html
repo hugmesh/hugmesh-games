@@ -109,7 +109,9 @@
             @if (newScope() === 'user') {
               <label>
                 <span class="hg-muted">User id</span>
-                <input class="hg-input" type="text" [ngModel]="newValue()" (ngModelChange)="newValue.set($event)" name="value" placeholder="casdoor user id" data-testid="games-admin-access-value" />
+                <hug-games-user-picker name="value" inputId="games-admin-access-user" testId="games-admin-access-value"
+                                       valueField="subject" [ngModel]="newValue()" (ngModelChange)="newValue.set($event)"
+                                       placeholder="start typing a name, or paste a casdoor user id"></hug-games-user-picker>
               </label>
             }
             <button type="submit" class="hg-btn hg-btn--primary" [disabled]="adding()" data-testid="games-admin-access-add">Add rule</button>
