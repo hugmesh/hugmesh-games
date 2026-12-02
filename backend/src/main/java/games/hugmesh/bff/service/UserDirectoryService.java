@@ -227,9 +227,68 @@ public class UserDirectoryService {
                             .bodyToMono(Map.class)
                             .flatMap(this::extractId);
                 })
-                .doOnNext(id -> nameToId.put(key, id))
+                .doOnNext(id -> {
+                    nameToId.put(key, id);
+                    idToName.put(id, key);   // the lists show names, so remember the reverse mapping too
+                })
                 .onErrorResume(err -> {
                     log.debug("[user-directory] resolveByName({}) failed: {}", name, err.toString());
+                    return Mono.empty();
+                });
+    }
+
+    /** Most unknown ids one list read looks up. */
+    static final int MAX_WARM = 50;
+
+    /**
+     * Learn the names of people a list is about to show, so it shows names and not their Casdoor ids. The reverse
+     * cache only learns a name when that person signs in to games or is looked up by name, so after a restart (or for
+     * a friend who has not played yet) every row was a bare UUID. For each id the cache does not know (at most
+     * {@link #MAX_WARM}), asks the caller's Casdoor for that user ({@code get-user?userId=}) and remembers the answer.
+     * Best effort: no client for the realm, or any error, leaves the ids as they are.
+     */
+    public Mono<Void> warmNames(java.util.Collection<String> casdoorIds, String callerIssuer) {
+        java.util.Set<String> missing = new java.util.LinkedHashSet<>();
+        for (String id : casdoorIds == null ? java.util.List.<String>of() : casdoorIds) {
+            if (id != null && looksLikeUuid(id) && !idToName.containsKey(id) && missing.size() < MAX_WARM) {
+                missing.add(id);
+            }
+        }
+        Directory directory = missing.isEmpty() ? null : directoryFor(callerIssuer);
+        if (directory == null) {
+            return Mono.empty();
+        }
+        WebClient casdoor = directory.client();
+        return casdoor.post()
+                .uri("/api/login/oauth/access_token")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .bodyValue("grant_type=client_credentials"
+                        + "&client_id=" + directory.clientId()
+                        + "&client_secret=" + directory.clientSecret())
+                .retrieve()
+                .bodyToMono(Map.class)
+                .flatMap(tokenResp -> {
+                    Object t = tokenResp.get("access_token");
+                    if (!(t instanceof String token) || token.isBlank()) {
+                        return Mono.empty();
+                    }
+                    return reactor.core.publisher.Flux.fromIterable(missing)
+                            .flatMap(id -> casdoor.get()
+                                    .uri(u -> u.path("/api/get-user").queryParam("userId", id).build())
+                                    .header("Authorization", "Bearer " + token)
+                                    .retrieve()
+                                    .bodyToMono(Map.class)
+                                    .doOnNext(body -> {
+                                        if (body.get("data") instanceof Map<?, ?> user
+                                                && user.get("name") instanceof String name && !name.isBlank()) {
+                                            cacheLogin(callerIssuer, name, id);
+                                        }
+                                    })
+                                    .onErrorResume(err -> Mono.empty()), 4)
+                            .then();
+                })
+                .onErrorResume(err -> {
+                    log.debug("[user-directory] warmNames failed: {}", err.toString());
                     return Mono.empty();
                 });
     }
