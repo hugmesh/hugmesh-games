@@ -214,11 +214,6 @@ public class UserDirectoryService {
                     }
                     return casdoor.get()
                             .uri(u -> u.path("/api/get-user")
-                                    // Casdoor 3.x reads get-user by `id` = "owner/name" and answers
-                                    // `GetOwnerAndNameFromId() error, wrong token count for ID` to owner+name alone, so
-                                    // every uncached lookup came back empty (a 404 on "add a friend"). owner and name
-                                    // stay for Casdoor versions that read them.
-                                    .queryParam("id", directory.organization() + "/" + name)
                                     .queryParam("owner", directory.organization())
                                     .queryParam("name", name)
                                     .build())
