@@ -48,6 +48,8 @@ export type InviteRole = 'player' | 'watcher';
 export interface SessionInvite {
   id: number;
   sessionId: string;
+  /** The game the session is for; empty if it cannot be resolved. */
+  gameSlug: string;
   role: InviteRole;
   status: 'pending' | 'accepted' | 'declined' | 'revoked';
   inviter: string;

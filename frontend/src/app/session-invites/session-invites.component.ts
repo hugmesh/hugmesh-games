@@ -7,6 +7,7 @@ import {
   InviteRole, MultiplayerSessionService, SessionInvite, SessionWatcher, UserHit,
 } from '../services/multiplayer-session.service';
 import { NotificationService } from '../services/notification.service';
+import { FederationService, FederationRemote } from '../services/federation.service';
 
 /**
  * Invite people to the session the player is in, and see who is watching.
@@ -102,6 +103,7 @@ export class SessionInvitesComponent implements OnInit {
 export class PendingInvitesComponent implements OnInit {
   private readonly svc = inject(MultiplayerSessionService);
   private readonly notify = inject(NotificationService);
+  private readonly federation = inject(FederationService);
 
   readonly invites = signal<SessionInvite[]>([]);
 
@@ -121,13 +123,41 @@ export class PendingInvitesComponent implements OnInit {
         this.invites.update(l => l.filter(x => x.id !== i.id));
         if (accept) {
           this.accepted.emit(r);
-          this.notify.success(i.role === 'watcher' ? 'You are watching.' : 'Invitation accepted: join the session.');
+          if (i.role === 'watcher') {
+            this.openViewer(r);
+          } else {
+            this.notify.success('Invitation accepted: join the session.');
+          }
         }
       },
       error: () => {
         this.invites.update(l => l.filter(x => x.id !== i.id));
         this.notify.warn('That invitation is no longer open.');
       },
+    });
+  }
+
+  /**
+   * Open a read-only view of the session. Web-native games (a `wasm-game` federation row: chess and
+   * the other board games) are a static frame, so a watcher opens it with {@code watch=1} in a new
+   * tab: it renders the host's relayed events and sends nothing. A Godot title has no read-only
+   * frame yet, so the watcher is told so instead of being dropped into a seat it was not given.
+   */
+  private openViewer(inv: SessionInvite): void {
+    this.federation.webNativeByGameSlug().subscribe({
+      next: (map: Map<string, FederationRemote>) => {
+        const remote = map.get(inv.gameSlug);
+        if (!remote) {
+          this.notify.info('You are on the watch list for this session.',
+            'A live view for this game is not available yet.');
+          return;
+        }
+        const sep = remote.remoteEntryUrl.includes('?') ? '&' : '?';
+        const url = `${remote.remoteEntryUrl}${sep}session_id=${encodeURIComponent(inv.sessionId)}&watch=1`;
+        window.open(url, '_blank', 'noopener');
+        this.notify.success('You are watching.');
+      },
+      error: () => this.notify.warn('Could not open the live view.'),
     });
   }
 }

@@ -31,10 +31,13 @@ public class SessionInviteController {
     private final SessionInviteService service;
     private final UserDirectoryService directory;
     private final RelationshipQuery relationships;
+    private final games.hugmesh.bff.repository.GameSessionRepository sessions;
 
     public SessionInviteController(SessionInviteService service,
                                    UserDirectoryService directory,
-                                   RelationshipQuery relationships) {
+                                   RelationshipQuery relationships,
+                                   games.hugmesh.bff.repository.GameSessionRepository sessions) {
+        this.sessions = sessions;
         this.service = service;
         this.directory = directory;
         this.relationships = relationships;
@@ -44,7 +47,7 @@ public class SessionInviteController {
     public record Answer(Boolean accept) {}
     public record UserHitDto(String name, String id) {}
 
-    public record InviteDto(Long id, String sessionId, String role, String status,
+    public record InviteDto(Long id, String sessionId, String gameSlug, String role, String status,
                             String inviter, String invitee) {}
     public record WatcherDto(String id, String name) {}
 
@@ -59,11 +62,15 @@ public class SessionInviteController {
         return jwt != null ? jwt.getClaimAsString("iss") : null;
     }
 
-    private InviteDto dto(SessionInvite i, Jwt jwt) {
+    /** The invitation with the session's game slug, so the invitee's UI can open the right game. */
+    private Mono<InviteDto> dto(SessionInvite i, Jwt jwt) {
         String iss = issuerOf(jwt);
-        return new InviteDto(i.getId(), i.getSessionId(), i.getRole(), i.getStatus(),
-                directory.displayNameFor(i.getInviterCasdoorId(), iss),
-                directory.displayNameFor(i.getInviteeCasdoorId(), iss));
+        return sessions.findById(i.getSessionId())
+                .map(s -> s.getGameSlug() == null ? "" : s.getGameSlug())
+                .defaultIfEmpty("")
+                .map(slug -> new InviteDto(i.getId(), i.getSessionId(), slug, i.getRole(), i.getStatus(),
+                        directory.displayNameFor(i.getInviterCasdoorId(), iss),
+                        directory.displayNameFor(i.getInviteeCasdoorId(), iss)));
     }
 
     @Operation(summary = "Search for people by the start of their username (two letters or more)")
@@ -96,7 +103,7 @@ public class SessionInviteController {
         return directory.resolveOrPassthrough(body.user(), issuerOf(jwt))
                 .switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "user not found: " + body.user())))
                 .flatMap(id -> service.invite(sessionId, self, id, role))
-                .map(i -> dto(i, jwt));
+                .flatMap(i -> dto(i, jwt));
     }
 
     @Operation(summary = "Invitations waiting for the caller")
@@ -108,7 +115,7 @@ public class SessionInviteController {
                 .flatMapMany(list -> directory.warmNames(
                                 list.stream().map(SessionInvite::getInviterCasdoorId).toList(), issuerOf(jwt))
                         .thenMany(Flux.fromIterable(list)))
-                .map(i -> dto(i, jwt));
+                .concatMap(i -> dto(i, jwt));
     }
 
     @Operation(summary = "Accept or decline an invitation; accepting a watcher invitation starts the watch")
@@ -116,7 +123,7 @@ public class SessionInviteController {
     public Mono<InviteDto> answer(@AuthenticationPrincipal Jwt jwt, @PathVariable long inviteId,
                                   @RequestBody Answer body) {
         boolean accept = body != null && Boolean.TRUE.equals(body.accept());
-        return service.respond(inviteId, me(jwt), accept).map(i -> dto(i, jwt));
+        return service.respond(inviteId, me(jwt), accept).flatMap(i -> dto(i, jwt));
     }
 
     @Operation(summary = "Who is watching a session (members and watchers only)")
