@@ -139,4 +139,24 @@ class GameStreamControllerMembershipTest {
                 .thenCancel()
                 .verify();
     }
+
+    @Test
+    void an_invited_watcher_may_subscribe_to_the_session_stream_but_a_stranger_may_not() {
+        var watcherRepo = mock(games.hugmesh.bff.repository.SessionWatcherRepository.class);
+        when(sessionMemberRepo.findActive("s1", "watcher")).thenReturn(Mono.empty());
+        when(sessionMemberRepo.findActive("s1", "stranger")).thenReturn(Mono.empty());
+        when(watcherRepo.findActive("s1", "watcher"))
+                .thenReturn(Mono.just(new games.hugmesh.bff.model.SessionWatcher()));
+        when(watcherRepo.findActive("s1", "stranger")).thenReturn(Mono.empty());
+        var withWatchers = new GameStreamController(gameStateService, gameTimeService, sessionMemberRepo,
+                games.hugmesh.bff.security.GamesAdminPolicy.gamesRealm(), watcherRepo);
+
+        StepVerifier.create(withWatchers.stream("s1", jwt("watcher")))
+                .thenCancel()
+                .verify();
+        StepVerifier.create(withWatchers.stream("s1", jwt("stranger")))
+                .expectErrorSatisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode())
+                        .isEqualTo(HttpStatus.FORBIDDEN))
+                .verify();
+    }
 }
