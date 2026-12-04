@@ -93,8 +93,12 @@ ok(page({ path: '/index.html' }).listeners.length === 0, 'standalone path (not u
   ok(p.posted.at(-1).payload.status === 0, 'a network failure answers status 0');
 }
 
-// 5. The patcher inlines it once, and only after the engine line.
-{
+// 5. The patcher inlines it once, and only after the engine line. It is a python3 script: the
+// release workflow runs this directory in node:22-alpine, which has no python3, so there the
+// section is reported and skipped (the PR checks run it with python3 present).
+const HAVE_PYTHON = spawnSync('python3', ['--version']).status === 0;
+if (!HAVE_PYTHON) console.log('  note  python3 not available here: skipping the patch-godot-html.py checks (run in the PR checks)');
+if (HAVE_PYTHON) {
   const dir = mkdtempSync(join(tmpdir(), 'tlh-'));
   const html = join(dir, 'index.html');
   writeFileSync(html, '<script>\nconst GODOT_CONFIG = {"fileSizes":{"index.pck":1}};\nconst engine = new Engine(GODOT_CONFIG);\nengine.startGame();\n</script>');
