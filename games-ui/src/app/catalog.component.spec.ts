@@ -50,7 +50,6 @@ describe('GamesCatalogComponent (M1)', () => {
   });
 
   afterEach(() => {
-    http.match('/games/api/sessions/invites').forEach((r) => r.flush([])); // the invitation strip's own call
     http.verify();
     asSession(null);
   });
@@ -286,7 +285,6 @@ describe('GamesCatalogComponent card geometry (GUI-34)', () => {
 
   afterEach(() => {
     globalSheets.forEach((s) => (s.disabled = false));
-    http.match('/games/api/sessions/invites').forEach((r) => r.flush([])); // the invitation strip's own call
     http.verify();
     asSession(null);
   });

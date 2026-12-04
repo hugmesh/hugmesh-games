@@ -3,19 +3,11 @@ import { Component, ElementRef, OnDestroy, OnInit, computed, inject, signal, vie
 import { DomSanitizer } from '@angular/platform-browser';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiFailure, GamesApiService, classifyFailure } from './games-api.service';
-import {
-  NEW_TAB_REASON,
-  NEW_TAB_SLUGS,
-  bundleUrl,
-  isMultiplayerSlug,
-  mountRoute,
-  sessionFrameQuery,
-} from './games.constants';
-import { PlayTogetherComponent, SessionChoice, SessionPanelComponent } from './play-together.component';
-import { ShellBridgeService } from './shell-bridge.service';
+import { NEW_TAB_REASON, NEW_TAB_SLUGS, bundleUrl, mountRoute } from './games.constants';
 import { GamesForbiddenComponent, GamesUnreachableComponent } from './status-panels.component';
 
-export const IN_SHELL_NOTE = 'This game plays on your own here; it has no multiplayer mode.';
+export const IN_SHELL_NOTE =
+  'Multiplayer and relay features are not available for in-shell play on this mesh.';
 
 /** Never grow the frame past this (a bundle whose height tracks its own
  *  viewport would otherwise chase the frame). */
@@ -53,7 +45,7 @@ export type PlayState =
 @Component({
   selector: 'hug-games-play',
   standalone: true,
-  imports: [RouterLink, GamesForbiddenComponent, GamesUnreachableComponent, PlayTogetherComponent, SessionPanelComponent],
+  imports: [RouterLink, GamesForbiddenComponent, GamesUnreachableComponent],
   templateUrl: './play.component.html',
   styleUrl: './play.component.scss',
 })
@@ -61,7 +53,6 @@ export class GamePlayComponent implements OnInit, OnDestroy {
   private readonly api = inject(GamesApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly sanitizer = inject(DomSanitizer);
-  private readonly bridge = inject(ShellBridgeService);
 
   readonly frame = viewChild<ElementRef<HTMLIFrameElement>>('frame');
 
@@ -79,12 +70,6 @@ export class GamePlayComponent implements OnInit, OnDestroy {
   /** The X-Resource-Denied value the gateway sent for the bundle, when any. */
   readonly bundleDenied = signal<string | null>(null);
   readonly frameUrl = signal<string | null>(null);
-  /** True for the relay games that play between members (the session chooser comes first). */
-  readonly multiplayer = signal(false);
-  /** Alone, or a seat / watching place in a session; null until the member has chosen. */
-  readonly choice = signal<SessionChoice | null>(null);
-  /** The launched bundle document, before any session parameters. */
-  private baseUrl: string | null = null;
   /** Frame height in px when the bundle needs more than the CSS height; null
    *  keeps the CSS height (see play.component.scss). */
   readonly frameHeight = signal<number | null>(null);
@@ -102,9 +87,6 @@ export class GamePlayComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.slug = this.route.snapshot.paramMap.get('slug') ?? '';
     this.name.set(this.slug);
-    this.multiplayer.set(isMultiplayerSlug(this.slug));
-    // The frame <-> shell protocol (event stream + relay writes). Serves this page's frame only.
-    this.bridge.start(() => this.frame()?.nativeElement?.contentWindow ?? null);
     this.mode.set(NEW_TAB_SLUGS.includes(this.slug) ? 'new-tab' : 'here');
     this.api.listGames().subscribe({
       next: (games) => {
@@ -165,9 +147,7 @@ export class GamePlayComponent implements OnInit, OnDestroy {
     const url = bundleUrl(this.slug, this.uid());
     this.api.probeBundle(url).subscribe({
       next: () => {
-        this.baseUrl = url;
-        // A relay game waits for the member's choice (alone / a table); the rest start now.
-        if (!this.multiplayer()) this.frameUrl.set(url);
+        this.frameUrl.set(url);
         this.state.set('ready');
       },
       error: (err) => {
@@ -238,36 +218,6 @@ export class GamePlayComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** The member chose alone, a table, or a watching place: start the game with that context. */
-  onChoose(c: SessionChoice): void {
-    this.choice.set(c);
-    const base = this.baseUrl ?? bundleUrl(this.slug, this.uid());
-    if (!c.session) {
-      this.frameUrl.set(base);
-      return;
-    }
-    const q = sessionFrameQuery({
-      sessionId: c.session.id,
-      slotIndex: c.slotIndex,
-      characterId: c.characterId,
-      watching: c.watching,
-    });
-    this.frameUrl.set(bundleUrl(this.slug, this.uid(), q));
-  }
-
-  /** Back to the chooser after leaving (or ending) the session. */
-  onLeft(): void {
-    this.choice.set(null);
-    this.frameUrl.set(null);
-    this.frameHeight.set(null);
-  }
-
-  /** True when the signed-in member holds the creator seat of the chosen session. */
-  isCreator(): boolean {
-    const c = this.choice();
-    return !!c?.session && !c.watching && c.slotIndex === 0;
-  }
-
   /** The <iframe> fired `error` (navigation refused after the probe passed). */
   onFrameError(): void {
     this.bundleDenied.update((d) => d ?? `game:${this.slug}`);
@@ -292,7 +242,6 @@ export class GamePlayComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.bridge.stop();
     this.frameObserver?.disconnect();
     // Best-effort: tell the BFF the launch is over. Errors are ignored — the
     // launch expires on its own TTL anyway.

@@ -41,61 +41,12 @@ export const WEB_NATIVE_SLUGS: readonly string[] = [
   'asteroids-duel',
 ];
 
-/**
- * The in-shell games that play between people (host-authoritative relay games,
- * each proven by the cross-browser relay e2e). The session panel is offered for
- * these only; every other game ignores `session_id` and plays alone.
- */
-export const MULTIPLAYER_SLUGS: readonly string[] = [
-  'chess',
-  'connect-four',
-  'reversi',
-  'gomoku',
-  'dots-and-boxes',
-  'go',
-  'tron',
-  'bomberman',
-  'asteroids-duel',
-];
-
-export function isMultiplayerSlug(slug: string): boolean {
-  return MULTIPLAYER_SLUGS.includes(slug);
-}
-
 /** Absolute same-origin path of a bundle's document, served by the
  *  wasm-fragment tier behind the fe-gateway (`Path=/_remotes/wasm-fragment/**`,
  *  StripPrefix=2). The `launch_uid` query is what the bundle's game-frame reads. */
-export function bundleUrl(
-  slug: string,
-  launchUid?: string | null,
-  extra?: Readonly<Record<string, string>>,
-): string {
+export function bundleUrl(slug: string, launchUid?: string | null): string {
   const base = `/_remotes/wasm-fragment/${encodeURIComponent(slug)}/index.html`;
-  const q = new URLSearchParams();
-  if (launchUid) q.set('launch_uid', launchUid);
-  for (const [k, v] of Object.entries(extra ?? {})) q.set(k, v);
-  const qs = q.toString();
-  return qs ? `${base}?${qs}` : base;
-}
-
-/** The query a bundle's game-frame reads to join a session (see games/_shared/game-frame.js). */
-export interface SessionFrameParams {
-  sessionId: string;
-  slotIndex: number | null;
-  characterId: number | null;
-  /** Read-only: the bundle renders relayed events and sends nothing. */
-  watching: boolean;
-}
-
-export function sessionFrameQuery(p: SessionFrameParams): Record<string, string> {
-  const q: Record<string, string> = { session_id: p.sessionId };
-  if (p.watching) {
-    q['watch'] = '1';
-  } else {
-    if (p.slotIndex !== null) q['slot_index'] = String(p.slotIndex);
-    if (p.characterId !== null) q['character_id'] = String(p.characterId);
-  }
-  return q;
+  return launchUid ? `${base}?launch_uid=${encodeURIComponent(launchUid)}` : base;
 }
 
 /** Icons a bundle can ship next to its index.html, best first. Every bundle

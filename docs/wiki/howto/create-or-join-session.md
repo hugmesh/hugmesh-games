@@ -83,10 +83,6 @@ curl -X POST \
 - [05 — API reference § MultiplayerSessionController](../architecture/05-api-reference.md)
 - The integration test that pins the isolation contract: [`SessionIsolationTest`](../../../backend/src/test/java/games/hugmesh/bff/service/SessionIsolationTest.java).
 
-## On a mesh
-
-Mesh members use the games shell: open a multiplayer game from **Games** and choose **Play with other members** before the board loads. **Start a table** (name, seats, who can see it), **Join** an open one, or accept an invitation. While you play, the panel under the board lists who is seated and who is watching, and lets you invite more people by username as a player or a watcher. An invitation also appears at the top of the **Games** page. **Play on my own** skips all of it.
-
 ## Invite people, and invite watchers
 
 Any member of a session can invite another user from the lobby's **Invite people** panel (it works for every multiplayer game, chess included; it only knows the session id).
