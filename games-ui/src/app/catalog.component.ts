@@ -18,6 +18,7 @@ import {
 } from './games.constants';
 import { GamesForbiddenComponent, GamesUnreachableComponent } from './status-panels.component';
 import { isGamesAdminSession, sessionRoles } from './session-roles';
+import { InviteListComponent } from './play-together.component';
 
 /** How a catalog row can be played on THIS deployment. */
 export type Availability = 'here' | 'new-tab' | 'unavailable';
@@ -86,7 +87,7 @@ export type CatalogState = 'loading' | 'loaded' | 'empty' | 'error' | 'forbidden
 @Component({
   selector: 'hug-games-catalog',
   standalone: true,
-  imports: [RouterLink, GamesForbiddenComponent, GamesUnreachableComponent],
+  imports: [RouterLink, GamesForbiddenComponent, GamesUnreachableComponent, InviteListComponent],
   templateUrl: './catalog.component.html',
   styleUrl: './catalog.component.scss',
 })
