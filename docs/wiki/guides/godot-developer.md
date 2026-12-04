@@ -6,11 +6,11 @@ From `mkdir games/my-game/` to a row on the home page: a step-by-step Godot 4 wa
 
 ## What you'll build
 
-A new Godot 4.7 project under [`games/<game-slug>/`](../../../games/) that opens standalone in the editor. It uses the reusable Rust GDExtension at [`extensions/hugmesh-bridge/`](../../../extensions/hugmesh-bridge/) for HostBridge signals. The HugMesh Export plugin produces a deploy-ready zip with `manifest.json` (schema v2) + `register.sql` + `bundle/`. You ship it through `make build-godot` (committed in-repo) or through `/admin/games` (hot upload).
+A new Godot 4.6 project under [`games/<game-slug>/`](../../../games/) that opens standalone in the editor. It uses the reusable Rust GDExtension at [`extensions/hugmesh-bridge/`](../../../extensions/hugmesh-bridge/) for HostBridge signals. The HugMesh Export plugin produces a deploy-ready zip with `manifest.json` (schema v2) + `register.sql` + `bundle/`. You ship it through `make build-godot` (committed in-repo) or through `/admin/games` (hot upload).
 
 ## Prerequisites
 
-- Godot 4.7 in `PATH` as `godot`.
+- Godot 4.6 in `PATH` as `godot`.
 - Rust stable (`cargo --version`).
 - Optional: Emscripten + rustup `wasm32-unknown-emscripten` for the Rust GDExtension WASM target. The dockerised builder at [`tools/build-rust-wasm/Dockerfile`](../../../tools/build-rust-wasm/Dockerfile) does this without touching the host.
 

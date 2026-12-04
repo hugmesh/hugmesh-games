@@ -191,34 +191,33 @@ in the deployed stack.
 
 ---
 
-## Toolchain note (binary vs export-template version skew)
+## Toolchain note (Godot 4.6.3 binary vs 4.6.1 templates)
 
 Godot resolves export templates from `~/.local/share/godot/export_templates/<version>.stable/`.
-If your installed binary is `4.7.2` but only `4.7.0` templates are present, the
+If your installed binary is `4.6.3` but only `4.6.1` templates are present, the
 export fails with:
 
 ```
-No export template found … 4.7.2.stable/web_*.zip
+No export template found … 4.6.3.stable/web_*.zip
 ```
 
 Fix it by installing the matching templates (Godot → Editor → Manage Export
 Templates), or by symlinking the installed templates into a matching directory.
-(`make godot-export-tools` does not help here. It downloads Godot 4.7.2-stable
+(`make godot-export-tools` does not help here. It downloads Godot 4.6-stable
 and its templates into `tools/godot-export/` for the maker services, and leaves
 `~/.local/share/godot` alone.)
 
 ```sh
 TPL=~/.local/share/godot/export_templates
-mkdir -p "$TPL/4.7.2.stable"
-ln -sf "$TPL"/4.7.0.stable/web_*.zip "$TPL/4.7.2.stable/"
-printf '4.7.2.stable\n' > "$TPL/4.7.2.stable/version.txt"
+mkdir -p "$TPL/4.6.3.stable"
+ln -sf "$TPL"/4.6.1.stable/web_*.zip "$TPL/4.6.3.stable/"
+printf '4.6.3.stable\n' > "$TPL/4.6.3.stable/version.txt"
 ```
 
-The bridge build handles engine-version skew separately: native with
-`cargo build --features api-custom` (bindings regenerated from your Godot
-binary), wasm with `--features api-custom-json` (bindings from an
-`extension_api.json` dumped by that same binary; `make build-rust-wasm` does
-this). Use the stock Godot 4.7.x binary. See `make build-rust` for details.
+The native bridge build handles patch-release skew separately, with
+`cargo build --features api-custom`. That regenerates the gdext bindings
+against your actual Godot binary instead of the vendored stub. See
+`make build-rust` for details.
 
 ---
 

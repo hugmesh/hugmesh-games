@@ -18,8 +18,9 @@ wasm-opt-in = ["godot/experimental-wasm"]
 
 # Opt-in: bind against the user's locally-installed Godot binary
 # instead of gdext's baked-in `extension_api.json`. Required when
-# the user runs any Godot other than the one gdext's defaults pin
-# (4.6 stable): method-bind hashes don't match, panicking with
+# the user runs a Godot patch release (e.g. 4.6.1) — gdext's
+# defaults pin to 4.6 stable and the patch-release method-bind
+# hashes don't match, panicking with
 #   "Failed to load class method TranslationServer::get_translation_object …
 #    Make sure gdext and Godot are compatible".
 #
@@ -27,14 +28,14 @@ wasm-opt-in = ["godot/experimental-wasm"]
 # --features api-custom`) AND export GODOT4_BIN=/path/to/godot so
 # gdext's build.rs can dump extension_api.json from your runtime.
 # Don't use this for the wasm target — the Docker builder has no
-# Godot installed — use `api-custom-json` below for wasm.
+# Godot installed and the wasm binding only needs to match the web
+# export template (currently 4.6 stable).
 api-custom = ["godot/api-custom"]
 
-# The wasm build (`make build-rust-wasm`) ALWAYS uses this: bind against an
-# extension_api.json dumped from the exact Godot the web export uses
-# (godot --headless --dump-extension-api), because the container has no Godot. Set
-# GODOT4_GDEXTENSION_JSON to the file. Required for Godot 4.7+, whose Variant layout
-# differs from the baked-in bindings (the wasm build fails a size assertion without it).
+# Opt-in: bind against an extension_api.json dumped from the exact Godot the web
+# export uses (godot --dump-extension-api), for the wasm build where the container has no
+# Godot. Set GODOT4_GDEXTENSION_JSON to the file. Needed when the baked-in bindings lag the
+# engine (Variant layout changed in 4.7: the wasm build fails a size assertion without it).
 api-custom-json = ["godot/api-custom-json"]
 
 [dependencies]
@@ -58,7 +59,7 @@ opt-level = 3
 lto = true
 codegen-units = 1
 # Native target (Linux/Windows/macOS) uses the default panic=unwind so
-# godot-rust's master-branch compatibility panics on a Godot/gdext mismatch are
+# godot-rust's master-branch compatibility panics on Godot 4.6 are
 # CAUGHT by the runtime — the .so loads with reduced functionality
 # instead of aborting the whole godot process during export. The
 # wasm32-unknown-emscripten target NEEDS panic=abort to avoid emitting

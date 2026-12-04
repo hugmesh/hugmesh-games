@@ -19,7 +19,7 @@ SECTIONS = [
     {
         "title": "What you'll build",
         "body": [
-            "A new Godot 4.7 project under games/<game-slug>/ that opens standalone in the editor.",
+            "A new Godot 4.6 project under games/<game-slug>/ that opens standalone in the editor.",
             "It uses the reusable Rust GDExtension (extensions/hugmesh-bridge/) for HostBridge signals.",
             "The HugMesh Export plugin produces a deploy-ready zip with manifest.json + register.sql + bundle/.",
             "You ship it either through `make build-godot` (committed in-repo) or through /admin/games (hot upload).",
@@ -28,7 +28,7 @@ SECTIONS = [
     {
         "title": "Prerequisites",
         "body": [
-            "Godot 4.7 in PATH as `godot` (verify: `godot --version`).",
+            "Godot 4.6 in PATH as `godot` (verify: `godot --version`).",
             "Rust stable (`cargo --version`).",
             "Optional: emscripten + rustup wasm32-unknown-emscripten for the Rust GDExtension WASM target.",
             "Run once: `make build-rust` so games/<slug>/bin/libhugmesh_bridge.so is populated for every game.",

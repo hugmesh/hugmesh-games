@@ -72,5 +72,5 @@ A Godot export opens as a **top-level page** under `/_remotes/wasm-fragment/<dir
 - **Writes.** `game_bridge.gd` `send_control` posts to `/games/api/controls/<character_id>` with `X-Session-Id`; the BFF fans the movement out to the table. A watcher (`watch=1`) sends nothing and its own Player is hidden.
 - **Seats.** Session movement events carry the sender's `slot`, so each client draws remote members from it; a client ignores events for its own `characterId`.
 - **Bridge extension.** Connect the Rust signals with `ConnectFlags::DEFERRED`: `HostBridge` emits them from inside its own `&mut self` methods, and a synchronous delivery re-enters a bound node (`bind_mut() failed, already bound`) and aborts the whole game.
-- **Toolchain.** Godot 4.7.x; see the bridge-build note in `CLAUDE.md`.
+- **Toolchain.** See the Godot 4.7 note in `CLAUDE.md` if you export with 4.7.
 
