@@ -136,25 +136,7 @@ public class CharacterController {
         if (caller == null) {
             return Flux.empty();
         }
-        // A player with no character of their own gets one (cloned from the starter
-        // template), so they never fall back to the shared seed character.
-        Mono<PlayerCharacter> mine = provisioner != null
-                ? provisioner.ensureFor(caller, displayName(jwt))
-                : characters.findByCasdoorId(caller);
-        return mine.flux().map(CharacterDto::from);
-    }
-
-    private static String displayName(Jwt jwt) {
-        String n = jwt.getClaimAsString("name");
-        if (n == null || n.isBlank()) n = jwt.getClaimAsString("preferred_username");
-        return n;
-    }
-
-    private games.hugmesh.bff.service.CharacterProvisioner provisioner;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setProvisioner(games.hugmesh.bff.service.CharacterProvisioner provisioner) {
-        this.provisioner = provisioner;
+        return characters.findByCasdoorId(caller).flux().map(CharacterDto::from);
     }
 
     @Operation(
