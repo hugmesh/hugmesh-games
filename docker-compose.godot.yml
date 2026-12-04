@@ -9,7 +9,7 @@
 # into the builder image, so the default build stays small (a Godot 4 export image with
 # templates is 4-6 GB). Populate them once with:
 #
-#   make godot-export-tools        # downloads Godot 4.6 headless + Web templates into tools/godot-export/
+#   make godot-export-tools        # downloads Godot 4.7 headless + Web templates into tools/godot-export/
 #
 # then point GODOT_HOST_DIR / GODOT_TEMPLATES_DIR at them (defaults below assume that layout).
 #

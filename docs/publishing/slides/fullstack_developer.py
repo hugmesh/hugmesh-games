@@ -20,7 +20,7 @@ SECTIONS = [
             "One repo, three languages, four runtimes.",
             "BFF (Java 21 / Spring Boot 3.4 / WebFlux + R2DBC + JDBC) — owns persistence and policy.",
             "Frontend (TypeScript / Angular standalone components / Module Federation) — owns the user surface.",
-            "Games (GDScript / Godot 4.6 / Rust GDExtension) — own the WASM bundles.",
+            "Games (GDScript / Godot 4.7 / Rust GDExtension) — own the WASM bundles.",
             "Native AOT (GraalVM native-image) — same Java code, sub-second cold start.",
             "All five tiers ride one docker compose. There is no separate \"prod assembly\" of pieces.",
         ],

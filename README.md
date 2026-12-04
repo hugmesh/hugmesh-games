@@ -60,7 +60,7 @@ The 20-title catalog (✅ registered on `main`) splits into two delivery models.
 
 | Family | Titles | Engine | Delivery | Authority |
 |---|---|---|---|---|
-| **Godot 4 WASM** | *Three Wizards In A Trenchcoat*, *Dodecahedron Demo*, *Chess (Godot)*, *Connect Four (Godot)*, *Shadows of the Net – CHAT*, *Character Forge* | Godot 4.6 project under [`games/<slug>/`](games/) exported to a self-contained WASM bundle | per-game `remote-game` Angular Web Component (or the legacy iframe path) loading the bundle from `wasm-fragment`; *Chess (Godot)* / *Connect Four (Godot)* / *Shadows of the Net – CHAT* / *Character Forge* federate via a `wasm-game` row straight at the `wasm-fragment` bundle (changelogs [`053-chess-godot-federation.xml`](backend/src/main/resources/db/changelog/053-chess-godot-federation.xml), [`055-connect-four-godot-federation.xml`](backend/src/main/resources/db/changelog/055-connect-four-godot-federation.xml), [`056-shadows-of-the-net-federation.xml`](backend/src/main/resources/db/changelog/056-shadows-of-the-net-federation.xml), [`062-character-forge-federation.xml`](backend/src/main/resources/db/changelog/062-character-forge-federation.xml)) | server (BFF) holds canonical game state (*Chess (Godot)* / *Connect Four (Godot)* are host-authoritative, reusing the matching Rust core via the bridge — the guest re-validates); *Shadows of the Net – CHAT* is also host-authoritative but pure GDScript — no Rust bridge, no rules core to reuse — with the session creator arbitrating room seat/stage state; *Character Forge* is single-player (`"sse":false`) |
+| **Godot 4 WASM** | *Three Wizards In A Trenchcoat*, *Dodecahedron Demo*, *Chess (Godot)*, *Connect Four (Godot)*, *Shadows of the Net – CHAT*, *Character Forge* | Godot 4.7 project under [`games/<slug>/`](games/) exported to a self-contained WASM bundle | per-game `remote-game` Angular Web Component (or the legacy iframe path) loading the bundle from `wasm-fragment`; *Chess (Godot)* / *Connect Four (Godot)* / *Shadows of the Net – CHAT* / *Character Forge* federate via a `wasm-game` row straight at the `wasm-fragment` bundle (changelogs [`053-chess-godot-federation.xml`](backend/src/main/resources/db/changelog/053-chess-godot-federation.xml), [`055-connect-four-godot-federation.xml`](backend/src/main/resources/db/changelog/055-connect-four-godot-federation.xml), [`056-shadows-of-the-net-federation.xml`](backend/src/main/resources/db/changelog/056-shadows-of-the-net-federation.xml), [`062-character-forge-federation.xml`](backend/src/main/resources/db/changelog/062-character-forge-federation.xml)) | server (BFF) holds canonical game state (*Chess (Godot)* / *Connect Four (Godot)* are host-authoritative, reusing the matching Rust core via the bridge — the guest re-validates); *Shadows of the Net – CHAT* is also host-authoritative but pure GDScript — no Rust bridge, no rules core to reuse — with the session creator arbitrating room seat/stage state; *Character Forge* is single-player (`"sse":false`) |
 | **Web-native Rust→wasm32** | chess, connect-four, reversi, gomoku, dots-and-boxes, go, battleship, tron, bomberman, asteroids-duel, tetris, minesweeper, sudoku, match-three | pure-Rust engine under [`extensions/hugmesh-<game>/`](extensions/) + a `-wasm` shim crate compiled to `wasm32-unknown-unknown` (zero host imports), driving a vanilla-JS canvas frontend under [`games/<slug>/`](games/) | **no per-game Angular remote** — a `federation_modules` row of `kind='wasm-game'` points the host straight at the `wasm-fragment` bundle (changelog [`051-web-game-federation.xml`](backend/src/main/resources/db/changelog/051-web-game-federation.xml)) | **host-authoritative** — the host browser runs the engine, the BFF only relays `control`/`world` over the per-session SSE stream, the guest re-applies and re-validates |
 
 Each web-native engine runs in the browser (`WebAssembly.instantiateStreaming`) and in a Node functional test (`games/_shared/test/<slug>-wasm.test.mjs`), so the same `.wasm` binary is verified without environment-specific shims. The zero-host-imports contract also lets the JVM run these modules through Chicory, but the only JVM test today covers the FPS core shim. See [`games/_shared/README.md`](games/_shared/README.md) for the shared shell contract, [`docs/multiplayer-chess-design.md`](docs/multiplayer-chess-design.md) for the host-authoritative relay model, and the "Web-native games" section of [CLAUDE.md](CLAUDE.md) for the add-a-game recipe.
@@ -79,7 +79,7 @@ Six components build from the monorepo, chained by the root [`Makefile`](Makefil
 | **Angular host + remotes** | Node 22 / Angular 22, [native-federation](docs/wiki/decisions/001-native-federation.md) | `make build-frontend` (host) · `make build-frontend-all` (host + every remote bundle) | Builds, and Karma unit tests pass. Frontend tests run in a Chromium-baked Docker image, so the host needs no browser. |
 | **hugmesh-bridge** (Rust → native `.so`) | `cargo build --release --features api-custom` | `make build-rust` | Builds, and `cargo test` passes, on a host with `cargo` and Godot (gdext regenerates `extension_api.json` against your Godot binary). |
 | **hugmesh-bridge** (Rust → WASM) | `wasm32-unknown-emscripten` | `make build-rust-wasm` (dockerised emsdk) | Needs Docker, not a host emscripten. Built via a pinned `rust + emsdk` Docker image ([`tools/build-rust-wasm/Dockerfile`](tools/build-rust-wasm/Dockerfile)); produces a 3.3 MB `hugmesh_bridge.wasm`. Not optional: `build-rust` depends on it, and its `deps-rust` step stops with an error when `docker` is missing. |
-| **Godot 4.6 web export** | Godot 4.6 CLI + export templates | `make build-godot` (one bundle per export preset, per game) | Needs the Godot 4.6 binary on `PATH` *and* installed 4.6 export templates. Writes one WASM bundle per chapter under `backend/src/main/resources/assets/levels/<slug>/`, then runs [`scripts/patch-godot-html.py`](scripts/patch-godot-html.py). |
+| **Godot 4.7 web export** | Godot 4.7 CLI + export templates | `make build-godot` (one bundle per export preset, per game) | Needs the Godot 4.7 binary on `PATH` *and* installed 4.7 export templates. Writes one WASM bundle per chapter under `backend/src/main/resources/assets/levels/<slug>/`, then runs [`scripts/patch-godot-html.py`](scripts/patch-godot-html.py). |
 | **Web-native game cores** (14 × Rust → WASM) | `wasm32-unknown-unknown`, freestanding cdylib | `make build-games-wasm` (dockerised rustc) · `make clean-games-wasm` | Builds every `extensions/hugmesh-<game>-wasm/` shim through [`tools/build-games-wasm/Dockerfile`](tools/build-games-wasm/Dockerfile), a thin layer on the official `rust` image with no emsdk. All 14 crates depend only on their sibling engine by path, so the build runs with `--offline` and needs no network. Output lands in `extensions/<crate>/target/wasm32-unknown-unknown/release/`. The target **builds only** and installs nothing. |
 
 `make build` runs all of the above **except** `build-games-wasm`, in dependency order (`build-rust → build-godot → build-backend → build-frontend`). The game cores stay out of the default chain for the same reason the committed bundles do: the shipped `.wasm` files under `games/<slug>/wasm/` are tracked artefacts, so regenerating them is a deliberate, reviewable act and not a side effect of `make build`.
@@ -103,7 +103,7 @@ Status as of the current `main`. Phase-2 detail is in [`docs/PLAN-module-federat
 ### Done — merged on `main`
 
 - **Module Federation (host + remotes + fragment).** Done. The Angular host shell loads `login` / `admin` / `mod` / `publisher` / per-game remotes at runtime through native-federation, plus a `wasm-fragment` nginx that serves Godot bundles. The manifest is DB-backed (`GET /api/federation/manifest`). See [decision 001](docs/wiki/decisions/001-native-federation.md) and PLAN sections A & F.
-- **Native / Godot run path + per-game project layout.** Done. Per-game Godot 4.6 projects under `games/<slug>/`, the canonical `hugmesh-bridge` Rust crate (`HostBridge`), per-game WASM bundles, and the GraalVM native-image build profile with its `e2e-native` overlay. PLAN sections D & G.
+- **Native / Godot run path + per-game project layout.** Done. Per-game Godot 4.7 projects under `games/<slug>/`, the canonical `hugmesh-bridge` Rust crate (`HostBridge`), per-game WASM bundles, and the GraalVM native-image build profile with its `e2e-native` overlay. PLAN sections D & G.
 - **Hot upload + cryptographic launch UIDs.** Done. The `POST /api/admin/games/upload` install pipeline (validate → SHA-256 → atomic move → one R2DBC tx → version pinning + pruner). `POST /api/games/{slug}/launch` mints launch UIDs, with admin revoke and a sweeper. PLAN sections C & H.
 - **JWT roles + per-game access policy + mod/publisher RBAC.** Done. `game_access` scopes, `RoleProxyController`, per-game `mod_game_scopes` / `publisher_game_scopes`. Decisions [009](docs/wiki/decisions/009-game-access-scopes.md), [011](docs/wiki/decisions/011-mod-publisher-rbac.md).
 - **The makers (RPG + VN editors).** Done. The `/rpg-maker` and `/vn-maker` federated remotes, backed by the `rpg-builder/` and `vn-builder/` Spring services, compile authored projects to upload-ready Godot bundles. [Decision 018](docs/wiki/decisions/018-rpg-and-vn-makers.md).
@@ -119,7 +119,7 @@ Status as of the current `main`. Phase-2 detail is in [`docs/PLAN-module-federat
 ### In progress — server-authoritative realtime engines (catalog launch deferred)
 
 - **FPS / RTS sim cores + Cassandra-truth tick loop.** 🚧 In-flight (engine level). On `main` today: the `hugmesh-fps-core` / `hugmesh-rts-core` Rust sim cores, the server-authoritative tick loop (`AuthoritativeTickService`), the `realtime_matches` Postgres table (changelog [`049-realtime-matches.xml`](backend/src/main/resources/db/changelog/049-realtime-matches.xml)) and its Cassandra live-truth companions (`realtime_keyframes` + `realtime_command_log`), and the `RealtimeController` / `AdminRealtimeController` REST surface. The tick loop registers only the Java `ReferenceArenaSim`. The Rust cores are not wired in: the FPS core runs in-JVM through Chicory in tests only, and the RTS core has no wasm shim. **No FPS/RTS title is registered in the catalog or federation as a launchable game.** These are engines and a match surface, not a playable catalog entry. Design records: [`docs/realtime-server-authoritative-design.md`](docs/realtime-server-authoritative-design.md), [`docs/realtime-sim-wiring-p4.md`](docs/realtime-sim-wiring-p4.md).
-- **Godot 4 + Web export templates baked into rpg-builder / vn-builder images.** Code-complete on `main` (PR #101, superseding the closed draft #89). Both `rpg-builder/Dockerfile` and `vn-builder/Dockerfile` fetch the Godot 4.6 headless binary and the Web export templates into the image, and `.gitlab-ci.yml` passes an optional `GODOT_MIRROR_BASE_URL` CI/CD variable through as the build-arg for the air-gapped runner. 🚧 Two ops steps remain, and both are still outstanding. One: mirror the Godot release artifacts into the project's package registry and set that CI/CD variable (today's builds still fall through to the public GitHub default). Two: flip `APP_BUILD_GODOT_ENABLED=true` (plus ephemeral storage / `APP_BUILD_BRIDGE_DIR`) in the maker Deployment manifests, a deploy-time config change tracked outside this repo.
+- **Godot 4 + Web export templates baked into rpg-builder / vn-builder images.** Code-complete on `main` (PR #101, superseding the closed draft #89). Both `rpg-builder/Dockerfile` and `vn-builder/Dockerfile` fetch the Godot 4.7 headless binary and the Web export templates into the image, and `.gitlab-ci.yml` passes an optional `GODOT_MIRROR_BASE_URL` CI/CD variable through as the build-arg for the air-gapped runner. 🚧 Two ops steps remain, and both are still outstanding. One: mirror the Godot release artifacts into the project's package registry and set that CI/CD variable (today's builds still fall through to the public GitHub default). Two: flip `APP_BUILD_GODOT_ENABLED=true` (plus ephemeral storage / `APP_BUILD_BRIDGE_DIR`) in the maker Deployment manifests, a deploy-time config change tracked outside this repo.
 - **More game ports.** 🔭 Planned. [`docs/game-ports-backlog.md`](docs/game-ports-backlog.md) is an explicit planning backlog (kdegames / FPS / RTS ports). Each row is a future epic, not yet built.
 
 ### Planned — platform integration (gated on broader HugMesh rollout)
@@ -134,7 +134,7 @@ Status as of the current `main`. Phase-2 detail is in [`docs/PLAN-module-federat
 - **Strict CSP.** 🔭 Planned. The first-cut Content-Security-Policy ships in both nginx confs ([decision 023](docs/wiki/decisions/023-content-security-policy.md)). The path to *strict* CSP, which drops the remaining `unsafe-*` tokens once the es-module-shims and Angular runtime needs are gone, is a documented future step and is not done.
 - **Retire `CassandraSyncService`.** 🔭 Planned. The Kafka → ClickHouse streaming pipeline foundation, producers, and cross-pod consumer are ✅ on `main` ([decision 021](docs/wiki/decisions/021-kafka-clickhouse-streaming-pipeline.md)). `CassandraSyncService` stays until the streaming pipeline has shown production stability; retiring it is a planned follow-up.
 - **Move bearer tokens off web storage.** 🔭 Planned. The frontend stores the Casdoor token in `localStorage` (`tw_auth`, moved from `sessionStorage` in PR #57 so that open-in-new-tab keeps the user signed in). Moving off XSS-readable web storage entirely (HttpOnly `bff_` session cookies, the platform's native-login convention) is a platform-wide security backlog item that this repo inherits if and when the games frontend is in scope.
-- **Re-export the Godot bridge onto the `localStorage` auth store.** 🚧 Source fixed, bundles not yet re-exported. `games/three-wizards-in-a-trenchcoat/scripts/game_bridge.gd` now reads the JWT from `window.parent.localStorage` first and falls back to `sessionStorage`, the same order as the `rpg-builder` Godot template; `games/_shared/test/godot-bridge-auth-storage.test.mjs` fails if a bridge that reads `tw_auth` stops doing so. The compiled bridge also ships inside the tracked `index.pck` bundles under `backend/src/main/resources/assets/levels/{cave,field}/`, and those have not been re-exported from the new source. Until `make build-rust && make build-godot` is run with the Godot 4.6 toolchain the bundles were built with, the shipped game still sends `POST /api/controls/{characterId}` with no `Authorization` header and the BFF refuses it with 401. The bridge's `fetch` ignores that failure: it is a silent loss of the server-side control event, not a crash. The in-WASM cast still plays locally, and the Angular page sends its own control POST with the token.
+- **Re-export the Godot bridge onto the `localStorage` auth store.** 🚧 Source fixed, bundles not yet re-exported. `games/three-wizards-in-a-trenchcoat/scripts/game_bridge.gd` now reads the JWT from `window.parent.localStorage` first and falls back to `sessionStorage`, the same order as the `rpg-builder` Godot template; `games/_shared/test/godot-bridge-auth-storage.test.mjs` fails if a bridge that reads `tw_auth` stops doing so. The compiled bridge also ships inside the tracked `index.pck` bundles under `backend/src/main/resources/assets/levels/{cave,field}/`, and those have not been re-exported from the new source. Until `make build-rust && make build-godot` is run with the Godot 4.7 toolchain the bundles were built with, the shipped game still sends `POST /api/controls/{characterId}` with no `Authorization` header and the BFF refuses it with 401. The bridge's `fetch` ignores that failure: it is a silent loss of the server-side control event, not a crash. The in-WASM cast still plays locally, and the Angular page sends its own control POST with the token.
 
 ---
 
@@ -1306,7 +1306,7 @@ See the [Godot developer guide](docs/GODOT_DEVELOPER_GUIDE.md#mid-game-chapter-t
 | Tool | Version | Purpose |
 |---|---|---|
 | Rust + Cargo | stable (1.78+) | GDExtension + optional WASM |
-| Godot 4 | 4.6 | Game engine / WebGL export |
+| Godot 4 | 4.7 | Game engine / WebGL export |
 | Java (JDK) | 25 | Spring Boot API |
 | Node.js | 22 LTS | Angular frontend |
 | npm | 10+ | JS package manager |
@@ -1332,21 +1332,21 @@ Optional WASM target:
 rustup target add wasm32-unknown-emscripten
 ```
 
-### 2. Godot 4.6
+### 2. Godot 4.7
 
 Download the **Linux (64-bit)** build from [godotengine.org/download](https://godotengine.org/download/linux/).
 
 ```bash
-unzip Godot_v4.6-stable_linux.x86_64.zip -d ~/tools/godot
-sudo ln -s ~/tools/godot/Godot_v4.6-stable_linux.x86_64 /usr/local/bin/godot
+unzip Godot_v4.7.2-stable_linux.x86_64.zip -d ~/tools/godot
+sudo ln -s ~/tools/godot/Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
 godot --version
 ```
 
 **Export templates** are required for `make build-godot`:
 
 1. Open Godot → Editor → Manage Export Templates
-2. Download the templates for **4.6 stable**
-3. Or place them by hand at `~/.local/share/godot/export_templates/4.6.stable/`
+2. Download the templates for **4.7.2 stable**
+3. Or place them by hand at `~/.local/share/godot/export_templates/4.7.2.stable/`
 
 ### 3. Java 25
 
@@ -1461,14 +1461,14 @@ winget install Rustlang.Rustup
 cargo --version
 ```
 
-### 2. Godot 4.6
+### 2. Godot 4.7
 
 Download the **Windows (64-bit)** zip from [godotengine.org/download](https://godotengine.org/download/windows/).
 
 1. Extract to `C:\tools\godot\`
-2. Rename `Godot_v4.6-stable_win64.exe` → `godot.exe`
+2. Rename `Godot_v4.7.2-stable_win64.exe` → `godot.exe`
 3. Add `C:\tools\godot` to your `PATH`
-4. Open Godot → Editor → Manage Export Templates → Download for **4.6 stable**
+4. Open Godot → Editor → Manage Export Templates → Download for **4.7.2 stable**
 
 ### 3. Java 25
 
@@ -1879,7 +1879,7 @@ hugmesh.games/                         # HugMesh Game Studio repo
 │   ├── hugmesh-fps-core/, hugmesh-rts-core/  # 🚧 server-authoritative sim cores (no catalog title yet)
 │   ├── hugmesh-fps-core-wasm/          # wasm shim of the FPS core, used by the JVM/Chicory test only
 │   └── hugmesh-<game>/ + hugmesh-<game>-wasm/  # 14 pure-Rust engines → wasm32-unknown-unknown
-├── games/                               # Per-game Godot 4.6 projects + web-native canvas frontends
+├── games/                               # Per-game Godot 4.7 projects + web-native canvas frontends
 │   ├── three-wizards-in-a-trenchcoat/  # Flagship JRPG (cave + field)
 │   │   ├── project.godot
 │   │   ├── export_presets.cfg           # Cave + Field web export presets

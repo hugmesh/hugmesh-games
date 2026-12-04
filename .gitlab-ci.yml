@@ -324,7 +324,7 @@ build:image:
     # — the SAME convention hugmesh-generator's `deliver:isos` job uses. NOTE:
     # do NOT include the Godot version segment here — the Dockerfiles' godot
     # stage appends "/${GODOT_VERSION}" themselves (base="${GODOT_RELEASE_BASE_URL}/${GODOT_VERSION}"),
-    # so a trailing "/4.6-stable" here would double up and 404 every fetch. Until
+    # so a trailing "/4.7.2-stable" here would double up and 404 every fetch. Until
     # it's set, GODOT_MIRROR is empty and the Dockerfile ARG default (public
     # GitHub releases) applies, i.e. today's (non-air-gapped) behavior is unchanged.
     - |

@@ -13,7 +13,7 @@ config_version=5
 config/name="Character Forge"
 config/description="3D character maker for the HugMesh platform. Maps the SVG VN character parameterization (packId/partId/headArchetype/palette regions) onto a procedural parametric 3D rig. Pure GDScript; drives/driven by the CharForge JavaScriptBridge singleton when embedded."
 run/main_scene="res://scenes/studio.tscn"
-config/features=PackedStringArray("4.6", "GL Compatibility")
+config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [autoload]

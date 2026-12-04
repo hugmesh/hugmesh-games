@@ -98,7 +98,7 @@ SECTIONS = [
     {
         "title": "How to run it",
         "body": [
-            "First-time setup: Java 21, Node 20, Rust stable, Godot 4.6, Docker + buildx.",
+            "First-time setup: Java 21, Node 20, Rust stable, Godot 4.7, Docker + buildx.",
             "make build                 — full source build (rust + godot + backend + frontend)",
             "docker compose up -d       — bring the whole stack up",
             "make e2e                   — full Playwright suite against the live stack",

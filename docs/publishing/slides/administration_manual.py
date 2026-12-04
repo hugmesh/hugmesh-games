@@ -79,7 +79,7 @@ SECTIONS = [
         "body": [
             "Docker 29.x: requires docker-buildx. User-local install at ~/.docker/cli-plugins/docker-buildx (no sudo).",
             "Without buildx, `docker compose build` hangs silently — the legacy in-daemon builder is gone.",
-            "Java 21, Node 20, Rust stable, Godot 4.6 — only needed if you plan to rebuild from source on the host.",
+            "Java 21, Node 20, Rust stable, Godot 4.7 — only needed if you plan to rebuild from source on the host.",
             "Emscripten + rustup wasm32-unknown-emscripten — only needed for the Rust GDExtension WASM target.",
         ],
     },
