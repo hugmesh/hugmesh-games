@@ -496,7 +496,7 @@ public class GameSessionService {
                                 "slot " + CREATOR_SLOT + " is reserved for the session creator"));
                     }
                     Integer slot = isCreator ? CREATOR_SLOT : slotIndex;
-                    Mono<SessionMember> joined = members.findActive(sessionId, casdoorId)
+                    return members.findActive(sessionId, casdoorId)
                             .flatMap(existing -> {
                                 // Already a member — idempotent; update slot/character if provided.
                                 if (slot != null) existing.setSlotIndex(slot);
@@ -513,23 +513,10 @@ public class GameSessionService {
                                     }))
                             // Two simultaneous joins racing on the same slot produce a DB unique violation.
                             .onErrorMap(DuplicateKeyException.class,
-                                    e -> new ResponseStatusException(HttpStatus.CONFLICT, "slot already claimed"));
-                    return guardCharacterFree(sessionId, casdoorId, characterId).then(joined).thenReturn(s);
+                                    e -> new ResponseStatusException(HttpStatus.CONFLICT, "slot already claimed"))
+                            .thenReturn(s);
                 })
                 .flatMap(this::toDtoWithMembers);
-    }
-
-    /**
-     * One character, one player, per session. Control writes are authorized against the single
-     * active member that owns the character, so two players on the same character would leave
-     * one of them unable to move. Refuse the second claim with a clear 409 instead.
-     */
-    private Mono<Void> guardCharacterFree(String sessionId, String casdoorId, Long characterId) {
-        if (characterId == null) return Mono.empty();
-        return members.findActiveOwnerInSession(sessionId, characterId)
-                .filter(m -> !m.getCasdoorId().equals(casdoorId))
-                .flatMap(m -> Mono.<Void>error(new ResponseStatusException(HttpStatus.CONFLICT,
-                        "that character is already in play in this session; pick another")));
     }
 
     /**
