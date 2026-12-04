@@ -237,6 +237,72 @@ public class UserDirectoryService {
                 });
     }
 
+    /** A person a search found. */
+    public record UserHit(String name, String id) {}
+
+    /** Most people one search returns. */
+    static final int MAX_SEARCH = 10;
+
+    /**
+     * Find people in the caller's realm whose username starts with {@code prefix} (case-insensitive,
+     * at least two characters). Lists the realm's users with the app credentials and filters here, so
+     * the prefix never reaches Casdoor's query string. Every hit is remembered in the name cache, so a
+     * later list shows the name and not an id. Best effort: no client for the realm, or any error, finds
+     * nobody.
+     */
+    public Mono<java.util.List<UserHit>> search(String prefix, String callerIssuer) {
+        String p = prefix == null ? "" : prefix.trim();
+        if (p.length() < 2 || !isValidUsername(p)) {
+            return Mono.just(java.util.List.of());
+        }
+        Directory directory = directoryFor(callerIssuer);
+        if (directory == null) {
+            return Mono.just(java.util.List.of());
+        }
+        String needle = p.toLowerCase(java.util.Locale.ROOT);
+        WebClient casdoor = directory.client();
+        return casdoor.post()
+                .uri("/api/login/oauth/access_token")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .bodyValue("grant_type=client_credentials"
+                        + "&client_id=" + directory.clientId()
+                        + "&client_secret=" + directory.clientSecret())
+                .retrieve()
+                .bodyToMono(Map.class)
+                .flatMap(tokenResp -> {
+                    Object t = tokenResp.get("access_token");
+                    if (!(t instanceof String token) || token.isBlank()) {
+                        return Mono.<java.util.List<UserHit>>just(java.util.List.of());
+                    }
+                    return casdoor.get()
+                            .uri(u -> u.path("/api/get-users").queryParam("owner", directory.organization()).build())
+                            .header("Authorization", "Bearer " + token)
+                            .retrieve()
+                            .bodyToMono(Map.class)
+                            .map(body -> {
+                                java.util.List<UserHit> hits = new java.util.ArrayList<>();
+                                if (body.get("data") instanceof java.util.List<?> users) {
+                                    for (Object o : users) {
+                                        if (o instanceof Map<?, ?> user
+                                                && user.get("name") instanceof String name
+                                                && user.get("id") instanceof String id
+                                                && !id.isBlank()
+                                                && name.toLowerCase(java.util.Locale.ROOT).startsWith(needle)) {
+                                            hits.add(new UserHit(name, id));
+                                        }
+                                    }
+                                }
+                                hits.sort(java.util.Comparator.comparing(UserHit::name, String.CASE_INSENSITIVE_ORDER));
+                                return hits.size() > MAX_SEARCH ? new java.util.ArrayList<>(hits.subList(0, MAX_SEARCH)) : hits;
+                            });
+                })
+                .doOnNext(hits -> hits.forEach(h -> cacheLogin(callerIssuer, h.name(), h.id())))
+                .onErrorResume(err -> {
+                    log.debug("[user-directory] search failed: {}", err.toString());
+                    return Mono.just(java.util.List.of());
+                });
+    }
+
     /** Most unknown ids one list read looks up. */
     static final int MAX_WARM = 50;
 

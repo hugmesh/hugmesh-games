@@ -40,6 +40,7 @@ Eight audience-targeted condensations of the full reference. Mirror of [`docs/pu
 Recipe cards. Each is a task you have done before and want to do again without re-reading three chapters.
 
 - [Add a new game](howto/add-game.md) (commit-path or hot-upload)
+- [Add a multiplayer game](howto/add-a-multiplayer-game.md) (Three Wizards and Chess as the references)
 - [Add a federated route](howto/add-federated-route.md)
 - [Add an admin view](howto/add-admin-view.md)
 - [Add a role and gate a game on it](howto/add-role-and-grant.md)
