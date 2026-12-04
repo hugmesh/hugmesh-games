@@ -83,5 +83,4 @@
     <include file="db/changelog/061-session-member-liveness.xml" relativeToChangelogFile="false"/>
     <include file="db/changelog/062-character-forge-federation.xml" relativeToChangelogFile="false"/>
     <include file="db/changelog/063-input-gate-feature-flags.xml" relativeToChangelogFile="false"/>
-    <include file="db/changelog/064-session-invites-and-watchers.xml" relativeToChangelogFile="false"/>
 </databaseChangeLog>

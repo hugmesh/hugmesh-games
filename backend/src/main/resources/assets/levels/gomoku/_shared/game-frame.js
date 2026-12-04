@@ -68,9 +68,6 @@ export function parseFrameParams(search) {
     chapterId: intOrNull('chapter_id'),
     slotIndex: intOrNull('slot_index'),
     characterId: intOrNull('character_id'),
-    // ?watch=1: an invited WATCHER. Read-only: renders the host's relayed events,
-    // sends nothing (the BFF would refuse a watcher's controls anyway).
-    watching: ['1', 'true', 'yes'].includes((qs.get('watch') || '').toLowerCase()),
   };
 }
 
@@ -100,8 +97,7 @@ export async function mountGame(GAME, opts) {
 
   // The HOST is the slot that CREATED the game; the launcher marks slot 0 as
   // host (slot_index === 0) — the guest re-validates. Single-player is "host".
-  // A watcher is never the host, whatever the slot param says.
-  const isHost = !params.watching && (params.slotIndex === null || params.slotIndex === 0);
+  const isHost = params.slotIndex === null || params.slotIndex === 0;
 
   const host = new WasmHost(opts.wasmUrl);
   await host.load();
@@ -175,7 +171,6 @@ export async function mountGame(GAME, opts) {
   // payload(s) to relay. We render then relay so the local player sees an
   // instant, optimistic result while the network catches up.
   ctx.handleLocalInput = (evt) => {
-    if (params.watching) return; // a watcher only looks: no local move, no relay
     if (typeof GAME.onLocalInput !== 'function') return;
     const result = GAME.onLocalInput(evt, ctx);
     if (!result) return;

@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
@@ -36,23 +35,10 @@ public class GameStreamController {
     /** Who is a games admin (realm-aware; see GamesAdminPolicy). */
     private final GamesAdminPolicy gamesAdmin;
 
-    /** Read-only watchers of a session; may be {@code null} (nobody watches). */
-    private final games.hugmesh.bff.repository.SessionWatcherRepository watcherRepo;
-
     public GameStreamController(GameStateService gameStateService,
                                 GameTimeService gameTimeService,
                                 SessionMemberRepository sessionMemberRepo,
                                 GamesAdminPolicy gamesAdmin) {
-        this(gameStateService, gameTimeService, sessionMemberRepo, gamesAdmin, null);
-    }
-
-    @org.springframework.beans.factory.annotation.Autowired
-    public GameStreamController(GameStateService gameStateService,
-                                GameTimeService gameTimeService,
-                                SessionMemberRepository sessionMemberRepo,
-                                GamesAdminPolicy gamesAdmin,
-                                games.hugmesh.bff.repository.SessionWatcherRepository watcherRepo) {
-        this.watcherRepo = watcherRepo;
         this.gamesAdmin = gamesAdmin;
         this.gameStateService  = gameStateService;
         this.gameTimeService   = gameTimeService;
@@ -187,17 +173,11 @@ public class GameStreamController {
         if (gamesAdmin.isGamesAdmin(jwt) || Roles.isSuperadmin(jwt)) {
             return merged;
         }
-        // A member may subscribe; so may an invited WATCHER, who gets the same read-only
-        // stream and holds no seat (no controls are authorised for a watcher).
-        Mono<Boolean> allowed = sessionMemberRepo.findActive(sessionId, jwt.getSubject()).hasElement()
-                .flatMap(member -> member || watcherRepo == null
-                        ? Mono.just(member)
-                        : watcherRepo.findActive(sessionId, jwt.getSubject()).hasElement());
-        return allowed
-                .flatMapMany(ok -> ok
-                        ? merged
-                        : Flux.<ServerSentEvent<Object>>error(new ResponseStatusException(HttpStatus.FORBIDDEN,
-                                "not a member of session " + sessionId)));
+        return sessionMemberRepo.findActive(sessionId, jwt.getSubject())
+                .flux()
+                .switchIfEmpty(Flux.error(new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "not a member of session " + sessionId)))
+                .thenMany(merged);
     }
 
     @Operation(

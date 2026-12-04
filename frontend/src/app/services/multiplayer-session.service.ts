@@ -39,26 +39,6 @@ export interface CreateSessionRequest {
   slotIndex?: number;
 }
 
-/** A person a user search found. */
-export interface UserHit { name: string; id: string; }
-
-export type InviteRole = 'player' | 'watcher';
-
-/** DTO mirror of SessionInviteController.InviteDto. */
-export interface SessionInvite {
-  id: number;
-  sessionId: string;
-  /** The game the session is for; empty if it cannot be resolved. */
-  gameSlug: string;
-  role: InviteRole;
-  status: 'pending' | 'accepted' | 'declined' | 'revoked';
-  inviter: string;
-  invitee: string;
-}
-
-/** DTO mirror of SessionInviteController.WatcherDto. */
-export interface SessionWatcher { id: string; name: string; }
-
 export interface JoinSessionRequest {
   characterId?: number;
   slotIndex?: number;
@@ -102,34 +82,5 @@ export class MultiplayerSessionService {
 
   close(sessionId: string): Observable<void> {
     return this.http.delete<void>(`/api/sessions/${sessionId}`);
-  }
-
-  /** People whose username starts with {@code q} (two letters or more); the caller and anyone blocked are left out. */
-  searchUsers(q: string): Observable<UserHit[]> {
-    return this.http.get<UserHit[]>(`/api/users/search?q=${encodeURIComponent(q)}`);
-  }
-
-  /** Invite someone to a session as a player or a read-only watcher. */
-  invite(sessionId: string, user: string, role: InviteRole): Observable<SessionInvite> {
-    return this.http.post<SessionInvite>(`/api/sessions/${sessionId}/invites`, { user, role });
-  }
-
-  /** Invitations waiting for the caller. */
-  myInvites(): Observable<SessionInvite[]> {
-    return this.http.get<SessionInvite[]>('/api/sessions/invites');
-  }
-
-  /** Accept or decline an invitation. Accepting a watcher invitation starts the watch. */
-  answerInvite(inviteId: number, accept: boolean): Observable<SessionInvite> {
-    return this.http.post<SessionInvite>(`/api/sessions/invites/${inviteId}/answer`, { accept });
-  }
-
-  /** Who is watching a session. */
-  watchers(sessionId: string): Observable<SessionWatcher[]> {
-    return this.http.get<SessionWatcher[]>(`/api/sessions/${sessionId}/watchers`);
-  }
-
-  stopWatching(sessionId: string): Observable<unknown> {
-    return this.http.delete(`/api/sessions/${sessionId}/watch`);
   }
 }

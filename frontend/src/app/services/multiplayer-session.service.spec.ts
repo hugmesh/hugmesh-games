@@ -94,35 +94,4 @@ describe('MultiplayerSessionService', () => {
     expect(req.request.method).toBe('GET');
     req.flush(sessionFixture());
   });
-
-  it('searches users with the typed prefix, URL-encoded', () => {
-    svc.searchUsers('a b').subscribe();
-    const req = httpMock.expectOne('/api/users/search?q=a%20b');
-    expect(req.request.method).toBe('GET');
-    req.flush([]);
-  });
-
-  it('invites a user to a session with a role', () => {
-    svc.invite('s1', 'bob', 'watcher').subscribe();
-    const req = httpMock.expectOne('/api/sessions/s1/invites');
-    expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ user: 'bob', role: 'watcher' });
-    req.flush({});
-  });
-
-  it('lists and answers invitations, and lists and leaves watching', () => {
-    svc.myInvites().subscribe();
-    httpMock.expectOne('/api/sessions/invites').flush([]);
-    svc.answerInvite(5, true).subscribe();
-    const ans = httpMock.expectOne('/api/sessions/invites/5/answer');
-    expect(ans.request.method).toBe('POST');
-    expect(ans.request.body).toEqual({ accept: true });
-    ans.flush({});
-    svc.watchers('s1').subscribe();
-    httpMock.expectOne('/api/sessions/s1/watchers').flush([]);
-    svc.stopWatching('s1').subscribe();
-    const del = httpMock.expectOne('/api/sessions/s1/watch');
-    expect(del.request.method).toBe('DELETE');
-    del.flush({});
-  });
 });
