@@ -32,6 +32,12 @@ wasm-opt-in = ["godot/experimental-wasm"]
 # export template (currently 4.6 stable).
 api-custom = ["godot/api-custom"]
 
+# Opt-in: bind against an extension_api.json dumped from the exact Godot the web
+# export uses (godot --dump-extension-api), for the wasm build where the container has no
+# Godot. Set GODOT4_GDEXTENSION_JSON to the file. Needed when the baked-in bindings lag the
+# engine (Variant layout changed in 4.7: the wasm build fails a size assertion without it).
+api-custom-json = ["godot/api-custom-json"]
+
 [dependencies]
 godot = { git = "https://github.com/godot-rust/gdext", branch = "master" }
 # Deterministic game cores reused FROM Godot via the bridge. Each core is a

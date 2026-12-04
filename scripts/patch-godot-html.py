@@ -3,12 +3,15 @@
 Post-export patch for Godot's generated index.html.
 
 Godot regenerates index.html on every export, erasing custom edits.
-This script re-applies two patches after each build:
+This script re-applies three patches after each build:
   1. Adds index.side.wasm to GODOT_CONFIG fileSizes so the progress bar
      stays accurate (the 41 MB Rust WASM is the largest download).
   2. Injects a scene-prefetch script so the JSON is ready in
      window._twSceneConfig before GDScript polls for it (WASM compilation
      takes 30+ seconds, so a 200 ms fetch wins easily).
+
+  3. Inlines scripts/godot-top-level-host.js: the page-level host bridge a bundle needs when it is
+     opened as a top-level tab on a mesh (no parent window to answer SD_SSE_SUBSCRIBE / SD_API_REQUEST).
 
 Usage: python3 scripts/patch-godot-html.py <index.html> [<index.side.wasm>]
 """
@@ -26,8 +29,10 @@ PREFETCH = """\
 (function(){
 \tvar p = new URLSearchParams(window.location.search);
 \tvar chapterId = p.get('chapter_id') || p.get('level_id') || p.get('game_id') || '1';
-\t// Always relative — nginx (compose) and the dev proxy both forward /api correctly.
-\tfetch('/api/chapters/' + chapterId + '/scene')
+\t// Relative — nginx (compose) and the dev proxy forward /api; on a mesh (bundle under
+\t// /_remotes/) the games BFF is at /games/api.
+\tvar apiBase = (window.location.pathname.indexOf('/_remotes/') === 0) ? '/games/api' : '/api';
+\tfetch(apiBase + '/chapters/' + chapterId + '/scene')
 \t\t.then(function(r) {
 \t\t\tif (!r.ok) throw new Error('HTTP ' + r.status);
 \t\t\treturn r.json();
@@ -61,6 +66,16 @@ def main():
     MARKER = 'const engine = new Engine(GODOT_CONFIG);'
     if '_twSceneReady' not in html and MARKER in html:
         html = html.replace(MARKER, MARKER + PREFETCH, 1)
+
+    # 2b. An already-patched page (an older patch run) still prefetches from the bare /api: upgrade it.
+    OLD_FETCH = "fetch('/api/chapters/' + chapterId + '/scene')"
+    if OLD_FETCH in html and 'apiBase' not in html:
+        html = html.replace(OLD_FETCH, "fetch(((window.location.pathname.indexOf('/_remotes/') === 0) ? '/games/api' : '/api') + '/chapters/' + chapterId + '/scene')", 1)
+
+    # 3. Inline the top-level host bridge (idempotent: guarded by its own marker).
+    if '__hugTopLevelHost' not in html and MARKER in html:
+        host_js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'godot-top-level-host.js')).read()
+        html = html.replace(MARKER, MARKER + '\n// Top-level host bridge (mesh).\n' + host_js, 1)
 
     open(html_path, 'w').write(html)
     print('✓ index.html patched')

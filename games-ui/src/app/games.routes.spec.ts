@@ -43,9 +43,10 @@ describe('exposed route constants', () => {
   });
 
   it('the new-tab and web-native bundle lists are the contract constants', () => {
-    expect([...NEW_TAB_SLUGS].sort()).toEqual(['cave', 'chess-godot', 'dodecahedron', 'field', 'shadows-of-the-net']);
+    expect([...NEW_TAB_SLUGS].sort()).toEqual(['cave', 'chess-godot', 'dodecahedron', 'field', 'shadows-of-the-net', 'three-wizards']);
     expect(WEB_NATIVE_SLUGS.length).toBe(14);
     expect(bundleUrl('chess', 'u/1')).toBe('/_remotes/wasm-fragment/chess/index.html?launch_uid=u%2F1');
+    expect(bundleUrl('three-wizards', 'u')).toBe('/_remotes/wasm-fragment/cave/index.html?launch_uid=u'); // BUNDLE_DIR
   });
 });
 

@@ -159,4 +159,29 @@ class GameStreamControllerMembershipTest {
                         .isEqualTo(HttpStatus.FORBIDDEN))
                 .verify();
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void a_session_movement_event_names_the_senders_seat_and_an_unseated_sender_goes_out_unchanged() {
+        var seated = new games.hugmesh.bff.model.PlayerMovement(7L, 1L, 1.5, 0.0, -2.0, 0.0, "MOVE_LEFT", true, 3L);
+        var stray  = new games.hugmesh.bff.model.PlayerMovement(99L, 1L, 0.0, 0.0, 0.0, 0.0, "JUMP", true, 4L);
+        var member = mock(games.hugmesh.bff.model.SessionMember.class);
+        when(member.getCharacterId()).thenReturn(7L);
+        when(member.getSlotIndex()).thenReturn(1);
+        when(sessionMemberRepo.findActiveBySession("s1")).thenReturn(Flux.just(member));
+        when(gameStateService.movementStream("s1")).thenReturn(Flux.just(seated, stray).concatWith(Flux.never()));
+
+        var events = ctl.stream("s1", jwt("admin-uid", "admin"))
+                .filter(e -> "movement".equals(e.event()))
+                .take(2)
+                .map(e -> e.data())
+                .collectList()
+                .block(java.time.Duration.ofSeconds(5));
+
+        assertThat(events).hasSize(2);
+        var first = (java.util.Map<String, Object>) events.get(0);
+        assertThat(first).containsEntry("characterId", 7L).containsEntry("slot", 1)
+                .containsEntry("x", 1.5).containsEntry("action", "MOVE_LEFT").containsEntry("pressed", true);
+        assertThat(events.get(1)).isSameAs(stray);
+    }
 }

@@ -279,7 +279,18 @@ export class GamePlayComponent implements OnInit, OnDestroy {
     if (!uid) return;
     // noopener: the bundle gets its own browsing context (and its own
     // COOP/COEP isolation) with no handle back to the shell.
-    window.open(bundleUrl(this.slug, uid), '_blank', 'noopener');
+    // A table travels in the URL (session, seat, character; a watcher gets watch=1): the new tab has no
+    // parent window, so the bundle's own bridge reads it from there.
+    const c = this.choice();
+    const q = c?.session
+      ? sessionFrameQuery({
+          sessionId: c.session.id,
+          slotIndex: c.slotIndex,
+          characterId: c.characterId,
+          watching: c.watching,
+        })
+      : undefined;
+    window.open(bundleUrl(this.slug, uid, q), '_blank', 'noopener');
   }
 
   fullscreen(): void {
