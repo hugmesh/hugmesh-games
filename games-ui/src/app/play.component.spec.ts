@@ -43,20 +43,20 @@ describe('GamePlayComponent (M2)', () => {
   }
 
   it('shows the launching spinner, then POSTs the launch with credentials', async () => {
-    await setup('tetris');
+    await setup('chess');
     expect(el().querySelector('[data-testid="games-play"]')).not.toBeNull();
     expect(el().querySelector('[data-testid="games-play-launching"]')).not.toBeNull();
-    const launch = http.expectOne('/games/api/games/tetris/launch');
+    const launch = http.expectOne('/games/api/games/chess/launch');
     expect(launch.request.method).toBe('POST');
     expect(launch.request.withCredentials).toBeTrue();
-    flushName('tetris', 'Tetris');
-    launch.flush({ uid: 'U1', expiresAt: '2026-10-28T12:00:00Z', gameSlug: 'tetris' });
-    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/tetris/index.html')).flush('<html></html>');
+    flushName('chess', 'Chess');
+    launch.flush({ uid: 'U1', expiresAt: '2026-10-28T12:00:00Z', gameSlug: 'chess' });
+    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/chess/index.html')).flush('<html></html>');
     fixture.detectChanges();
     const frame = el().querySelector<HTMLIFrameElement>('[data-testid="games-play-frame"]')!;
     expect(frame).not.toBeNull();
-    expect(frame.getAttribute('src')).toBe('/_remotes/wasm-fragment/tetris/index.html?launch_uid=U1');
-    expect(frame.getAttribute('title')).toBe('Tetris');
+    expect(frame.getAttribute('src')).toBe('/_remotes/wasm-fragment/chess/index.html?launch_uid=U1');
+    expect(frame.getAttribute('title')).toBe('Chess');
     expect(frame.getAttribute('allow')).toContain('fullscreen');
     expect(el().querySelector('[data-testid="games-play-fullscreen"]')).not.toBeNull();
     expect(el().querySelector('[data-testid="games-play-expires"]')?.textContent).toContain('Launch valid until 2026-10-28T12:00:00Z');
@@ -87,9 +87,9 @@ describe('GamePlayComponent (M2)', () => {
   });
 
   it('shows "not available to your account" on a launch 403', async () => {
-    await setup('tetris');
-    flushName('tetris', 'Tetris');
-    http.expectOne('/games/api/games/tetris/launch').flush('', { status: 403, statusText: 'Forbidden' });
+    await setup('chess');
+    flushName('chess', 'Chess');
+    http.expectOne('/games/api/games/chess/launch').flush('', { status: 403, statusText: 'Forbidden' });
     fixture.detectChanges();
     expect(el().querySelector('[data-testid="games-play-not-available"]')?.textContent).toContain(
       'This game is not available to your account.',
@@ -106,30 +106,30 @@ describe('GamePlayComponent (M2)', () => {
   });
 
   it('surfaces a gateway bundle refusal (403 + X-Resource-Denied) instead of a blank frame', async () => {
-    await setup('tetris');
-    flushName('tetris', 'Tetris');
-    http.expectOne('/games/api/games/tetris/launch').flush({ uid: 'U3', expiresAt: 'later', gameSlug: 'tetris' });
+    await setup('chess');
+    flushName('chess', 'Chess');
+    http.expectOne('/games/api/games/chess/launch').flush({ uid: 'U3', expiresAt: 'later', gameSlug: 'chess' });
     http
-      .expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/tetris/index.html'))
-      .flush('', { status: 403, statusText: 'Forbidden', headers: { 'X-Resource-Denied': 'game:tetris' } });
+      .expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/chess/index.html'))
+      .flush('', { status: 403, statusText: 'Forbidden', headers: { 'X-Resource-Denied': 'game:chess' } });
     fixture.detectChanges();
     const panel = el().querySelector('[data-testid="games-play-bundle-refused"]')!;
-    expect(panel.textContent).toContain('The gateway refused the game bundle (X-Resource-Denied: game:tetris).');
+    expect(panel.textContent).toContain('The gateway refused the game bundle (X-Resource-Denied: game:chess).');
     expect(el().querySelector('[data-testid="games-play-frame"]')).toBeNull();
     fixture.destroy();
     http.expectOne('/games/api/games/launches/U3').flush(null);
   });
 
   it('shows the unreachable panel when the launch call fails with 5xx and retries', async () => {
-    await setup('tetris');
-    flushName('tetris', 'Tetris');
-    http.expectOne('/games/api/games/tetris/launch').flush('', { status: 502, statusText: 'Bad Gateway' });
+    await setup('chess');
+    flushName('chess', 'Chess');
+    http.expectOne('/games/api/games/chess/launch').flush('', { status: 502, statusText: 'Bad Gateway' });
     fixture.detectChanges();
     expect(el().querySelector('[data-testid="games-unreachable"]')).not.toBeNull();
     el().querySelector<HTMLButtonElement>('[data-testid="games-retry"]')!.click();
     fixture.detectChanges();
-    http.expectOne('/games/api/games/tetris/launch').flush({ uid: 'U4', expiresAt: 'later', gameSlug: 'tetris' });
-    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/tetris/index.html')).flush('ok');
+    http.expectOne('/games/api/games/chess/launch').flush({ uid: 'U4', expiresAt: 'later', gameSlug: 'chess' });
+    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/chess/index.html')).flush('ok');
     fixture.detectChanges();
     expect(el().querySelector('[data-testid="games-play-frame"]')).not.toBeNull();
     fixture.destroy();
@@ -137,10 +137,10 @@ describe('GamePlayComponent (M2)', () => {
   });
 
   it('reuses a resumed launch uid without POSTing a new launch', async () => {
-    await setup('tetris', { uid: 'OLD', exp: '2026-10-28T13:00:00Z' });
-    flushName('tetris', 'Tetris');
-    http.expectNone('/games/api/games/tetris/launch');
-    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/tetris/index.html')).flush('ok');
+    await setup('chess', { uid: 'OLD', exp: '2026-10-28T13:00:00Z' });
+    flushName('chess', 'Chess');
+    http.expectNone('/games/api/games/chess/launch');
+    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/chess/index.html')).flush('ok');
     fixture.detectChanges();
     expect(el().querySelector('[data-testid="games-play-frame"]')?.getAttribute('src')).toContain('launch_uid=OLD');
     expect(el().querySelector('[data-testid="games-play-expires"]')?.textContent).toContain('2026-10-28T13:00:00Z');
@@ -149,9 +149,9 @@ describe('GamePlayComponent (M2)', () => {
   });
 
   it('grows the frame to a bundle taller than the frame, so nothing is clipped', async () => {
-    await setup('tetris', { uid: 'TALL' });
-    flushName('tetris', 'Tetris');
-    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/tetris/index.html')).flush('ok');
+    await setup('chess', { uid: 'TALL' });
+    flushName('chess', 'Chess');
+    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/chess/index.html')).flush('ok');
     fixture.detectChanges();
     const host = el();
     document.body.appendChild(host); // real layout, so clientHeight is measured
@@ -176,9 +176,9 @@ describe('GamePlayComponent (M2)', () => {
     http.expectOne('/games/api/games/launches/TALL').flush(null);
   });
   it('stops growing when the content tracks the frame height (a board sized to the viewport)', async () => {
-    await setup('tetris', { uid: 'CHASE' });
-    flushName('tetris', 'Tetris');
-    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/tetris/index.html')).flush('ok');
+    await setup('chess', { uid: 'CHASE' });
+    flushName('chess', 'Chess');
+    http.expectOne((r) => r.url.startsWith('/_remotes/wasm-fragment/chess/index.html')).flush('ok');
     fixture.detectChanges();
     const host = el();
     document.body.appendChild(host);
@@ -212,7 +212,7 @@ describe('fittedFrameHeight', () => {
   it('keeps the CSS height when the content fits, grows to the content otherwise, and caps', () => {
     expect(fittedFrameHeight(600, 560)).toBeNull();
     expect(fittedFrameHeight(600, 601)).toBeNull(); // sub-pixel rounding is not a reason to grow
-    expect(fittedFrameHeight(448, 488.4)).toBe(489); // the live tetris case: 448px frame, 488px content
+    expect(fittedFrameHeight(448, 488.4)).toBe(489); // the live chess case: 448px frame, 488px content
     expect(fittedFrameHeight(300, 99999)).toBe(MAX_FRAME_PX);
     expect(fittedFrameHeight(300, Number.NaN)).toBeNull();
   });

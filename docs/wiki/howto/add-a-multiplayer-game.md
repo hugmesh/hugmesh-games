@@ -49,15 +49,6 @@ The frame handles everything else: session client, host/guest roles, pause and c
 - **Invites.** Nothing to do: the lobby's *Invite people* panel works for every game.
 - **Watchers.** A watcher opens your frame with `watch=1` and no slot. In a web-native game the shared frame already honours it (`params.watching`: it renders the host's relayed events, and `handleLocalInput` is a no-op). A Godot game has no read-only frame yet; until it does, a watcher of that game is told a live view is not available.
 
-## On the mesh: the shell plays it for you
-
-Members on a mesh reach games through the games shell (`games-ui`), not the standalone app. The shell does the lobby for a web-native game, so a new game needs no UI work of its own:
-
-- Add the game's slug to `MULTIPLAYER_SLUGS` in `games-ui/src/app/games.constants.ts`. That is the only switch: the play page then offers **Play with other members** (start a table, join an open one, answer an invitation, or play alone), and shows the invite and watcher panel while a table is running. A slug that is not listed plays alone.
-- The shell starts your frame with `?session_id=`, `slot_index=` and `character_id=` (a watcher gets `session_id=` and `watch=1` only). `games/_shared/game-frame.js` reads them; a game built on it needs nothing more.
-- The frame never opens the network itself when embedded. `games-ui/src/app/shell-bridge.service.ts` answers its `SD_SSE_SUBSCRIBE` (event stream) and `SD_API_REQUEST` (relay writes, only `POST /api/controls/{id}`, `/api/input/{id}` and `/api/view`), and only for the frame on the page.
-- Every member gets a character on first sign-in to games (`GET /api/characters` creates it from the starter template). Two players cannot hold the same character in one session; a join that tries is refused with 409.
-
 ## Test it
 
 - Unit: `games/_shared/test/<slug>-wasm.test.mjs` for the engine, `game-frame-watch.test.mjs` for the watcher mode.

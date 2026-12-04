@@ -48,25 +48,17 @@
     }
     @case ('ready') {
       @if (mode() === 'here') {
-        @if (multiplayer() && !choice()) {
-          <hug-games-play-together [slug]="slug" [gameName]="name()" (choose)="onChoose($event)"></hug-games-play-together>
-        } @else {
-          <div class="frame-wrap" [style.height.px]="frameHeight()" data-testid="games-play-frame-wrap">
-            <iframe
-              #frame
-              [src]="frameSrc()"
-              [title]="name()"
-              allow="fullscreen; gamepad"
-              (load)="fitFrame()"
-              (error)="onFrameError()"
-              data-testid="games-play-frame"
-            ></iframe>
-          </div>
-          @if (choice()?.session; as session) {
-            <hug-games-session-panel [session]="session" [watching]="!!choice()?.watching" [isCreator]="isCreator()"
-                                     (left)="onLeft()"></hug-games-session-panel>
-          }
-        }
+        <div class="frame-wrap" [style.height.px]="frameHeight()" data-testid="games-play-frame-wrap">
+          <iframe
+            #frame
+            [src]="frameSrc()"
+            [title]="name()"
+            allow="fullscreen; gamepad"
+            (load)="fitFrame()"
+            (error)="onFrameError()"
+            data-testid="games-play-frame"
+          ></iframe>
+        </div>
       } @else {
         <div class="hg-panel open-tab" data-testid="games-play-open-tab-panel">
           <p>{{ newTabReason }}</p>
@@ -75,9 +67,7 @@
           </button>
         </div>
       }
-      @if (!multiplayer()) {
-        <p class="hg-muted note" data-testid="games-play-note">{{ inShellNote }}</p>
-      }
+      <p class="hg-muted note" data-testid="games-play-note">{{ inShellNote }}</p>
     }
   }
 </section>
