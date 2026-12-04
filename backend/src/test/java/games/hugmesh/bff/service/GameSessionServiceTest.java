@@ -69,6 +69,8 @@ class GameSessionServiceTest {
         lenient().when(sessions.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
         lenient().when(members.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
         lenient().when(members.findActiveBySession(anyString())).thenReturn(Flux.empty());
+        // No other member holds the requested character unless a test says so.
+        lenient().when(members.findActiveOwnerInSession(anyString(), any())).thenReturn(Mono.empty());
         lenient().when(members.countBySessionIdAndLeftAtIsNull(anyString())).thenReturn(Mono.just(0L));
         lenient().when(relationships.friendsOf(anyString())).thenReturn(Mono.just(java.util.Set.of()));
         lenient().when(relationships.blocklistFor(anyString())).thenReturn(Mono.just(java.util.Set.of()));
@@ -1203,5 +1205,21 @@ class GameSessionServiceTest {
         // Fresh by default — a spec that wants a ghost sets an old stamp.
         m.setLastSeenAt(Instant.now());
         return m;
+    }
+
+    @Test
+    void joinReturns409WhenAnotherMemberAlreadyPlaysThatCharacter() {
+        GameSession s = new GameSession();
+        s.setId("s1"); s.setCreatorCasdoorId("host"); s.setMaxPlayers(4); s.setCreatedAt(java.time.Instant.now());
+        SessionMember other = new SessionMember();
+        other.setSessionId("s1"); other.setCasdoorId("host"); other.setCharacterId(1L);
+        when(sessions.findById("s1")).thenReturn(Mono.just(s));
+        when(members.findActive("s1", "guest")).thenReturn(Mono.empty());
+        when(members.findActiveOwnerInSession("s1", 1L)).thenReturn(Mono.just(other));
+
+        StepVerifier.create(service.join("s1", "guest", 1L, 1))
+                .expectErrorSatisfies(e -> org.assertj.core.api.Assertions.assertThat(
+                        ((org.springframework.web.server.ResponseStatusException) e).getStatusCode().value()).isEqualTo(409))
+                .verify();
     }
 }
