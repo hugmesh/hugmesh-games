@@ -42,9 +42,7 @@ public class SecurityConfig {
             Collection<GrantedAuthority> authorities = new ArrayList<>();
             authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
             for (String name : extractRoleNames(jwt)) {
-                for (String role : authoritiesFor(name)) {
-                    authorities.add(new SimpleGrantedAuthority(role));
-                }
+                authorities.add(new SimpleGrantedAuthority("ROLE_" + name.toUpperCase()));
             }
             // Casdoor's legacy isAdmin boolean; mirrors the BFF + rpg-builder.
             Object isAdmin = jwt.getClaim("isAdmin");
@@ -53,29 +51,6 @@ public class SecurityConfig {
             }
             return new JwtAuthenticationToken(jwt, authorities);
         });
-    }
-
-    /**
-     * Platform role names as the controllers' bare names. Casdoor roles carry a {@code ROLE_} prefix on this
-     * platform ({@code ROLE_GAMES_PUBLISHER}), which would otherwise become {@code ROLE_ROLE_...} and never match
-     * {@code hasAnyRole('ADMIN','PUBLISHER')}. The games-namespaced roles also grant the bare capability they stand
-     * for, exactly as the BFF's CasdoorAuthorities reads them.
-     */
-    static List<String> authoritiesFor(String raw) {
-        String s = raw == null ? "" : raw.trim();
-        if (s.length() >= 5 && s.regionMatches(true, 0, "ROLE_", 0, 5)) {
-            s = s.substring(5).trim();
-        }
-        String name = s.toUpperCase(java.util.Locale.ROOT);
-        if (name.isEmpty()) {
-            return List.of();
-        }
-        return switch (name) {
-            case "GAMES_PUBLISHER" -> List.of("ROLE_GAMES_PUBLISHER", "ROLE_PUBLISHER");
-            case "GAMES_PRODUCER" -> List.of("ROLE_GAMES_PRODUCER", "ROLE_PRODUCER");
-            case "GAMES_ADMIN" -> List.of("ROLE_GAMES_ADMIN", "ROLE_ADMIN");
-            default -> List.of("ROLE_" + name);
-        };
     }
 
     @SuppressWarnings("unchecked")
