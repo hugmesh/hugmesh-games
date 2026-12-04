@@ -11,7 +11,6 @@ import {
 } from './games-api.service';
 import {
   NEW_TAB_REASON,
-  BUNDLE_DIR,
   NEW_TAB_SLUGS,
   WEB_NATIVE_SLUGS,
   bundleIconUrls,
@@ -43,12 +42,12 @@ export const BADGE_UNAVAILABLE = 'Not available on this deployment';
  * Decide the card's badge from the catalog row + the federation manifest. A
  * game is playable only when a `wasm-game` manifest row exists for its slug
  * (that is what the wasm-fragment tier actually serves); the Godot federated
- * remotes (rpg-maker / vn-maker) have no such row on the mesh (Three Wizards is the exception: BUNDLE_DIR names its bundle)
+ * remotes (three-wizards / rpg-maker / vn-maker) have no such row on the mesh
  * and are shown disabled rather than hidden, so a member is told, not left
  * guessing.
  */
 export function availabilityOf(game: Game, wasmGames: ReadonlySet<string>): Availability {
-  if (!wasmGames.has(game.slug) && !(game.slug in BUNDLE_DIR)) return 'unavailable';
+  if (!wasmGames.has(game.slug)) return 'unavailable';
   if (NEW_TAB_SLUGS.includes(game.slug)) return 'new-tab';
   if (WEB_NATIVE_SLUGS.includes(game.slug)) return 'here';
   // A bundle the manifest lists but neither constant names: play it in-shell

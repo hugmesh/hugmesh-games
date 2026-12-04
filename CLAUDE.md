@@ -111,7 +111,6 @@ ERROR: Error loading extension: 'res://hugmesh_bridge.gdextension'.
 - Editor (`libhugmesh_bridge.so`) is **broken** on Gentoo: F5/local-play in the Godot editor can't load the bridge. Use the WASM bundle in the browser for any bridge-dependent testing.
 - WASM export and browser play both **work** — the `hugmesh_bridge.wasm` is built in Docker and runs under the standard `web_release.zip` template, which still has the v1 functions.
 - For full editor bridge support, use a stock (non-Gentoo) Godot 4.6.x binary: download from godotengine.org and set `GODOT=path/to/godot4` before `make build-rust`.
-- **Building against Godot 4.7.x** (the Three Wizards mesh-multiplayer bundles were exported this way; CI and the other games stay on 4.6): use the stock 4.7.x editor binary, and for the wasm bridge pass a 4.7 `extension_api.json` (`godot --headless --dump-extension-api`, then `GODOT4_GDEXTENSION_JSON=<that file> cargo build --release --target wasm32-unknown-emscripten --features api-custom-json`). Keep `Cargo.lock` on the pinned gdext rev: newer gdext master fails the wasm32 `RustVariant` size assertion on 4.7. A bridge built against one minor version does not load in another, so rebuild it with the export.
 
 ### Web-native games (HTML5 + Rust-engine wasm32) — adding one
 

@@ -15,8 +15,6 @@ export const BRIDGE_CHANNELS = [
 
 /** Only these calls may be made on a bundle's behalf: the relay's own write paths. */
 const ALLOWED_POST = /^\/api\/(controls|input)\/\d+$|^\/api\/view$/;
-/** The one read a game makes: its own session (who sits where), which the server authorises by membership. */
-const ALLOWED_GET = /^\/api\/sessions\/[\w-]+$/;
 
 export type EventSourceFactory = (url: string) => EventSource;
 export const EVENT_SOURCE_FACTORY = new InjectionToken<EventSourceFactory>('EVENT_SOURCE_FACTORY', {
@@ -123,8 +121,7 @@ export class ShellBridgeService {
     const path = p['path'];
     if (typeof requestId !== 'number' || typeof path !== 'string') return;
     const method = String(p['method'] ?? 'POST').toUpperCase();
-    const allowed = method === 'POST' ? ALLOWED_POST.test(path) : method === 'GET' && ALLOWED_GET.test(path);
-    if (!allowed) {
+    if (method !== 'POST' || !ALLOWED_POST.test(path)) {
       this.respond(target, requestId, 403, null);
       return;
     }
@@ -136,7 +133,7 @@ export class ShellBridgeService {
         method,
         headers,
         credentials: 'include',
-        ...(method === 'POST' ? { body: JSON.stringify(p['body'] ?? null) } : {}),
+        body: JSON.stringify(p['body'] ?? null),
       });
       let body: unknown = null;
       try {

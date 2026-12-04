@@ -62,15 +62,3 @@ Members on a mesh reach games through the games shell (`games-ui`), not the stan
 
 - Unit: `games/_shared/test/<slug>-wasm.test.mjs` for the engine, `game-frame-watch.test.mjs` for the watcher mode.
 - Two real accounts in one session: `e2e/tests/multiplayer-same-session.spec.ts` (`make e2e`). It is the acceptance test for the relay: player 2's iframe must receive player 1's movement over the per-session stream.
-
-## Godot games (Three Wizards is the working example)
-
-A Godot export opens as a **top-level page** under `/_remotes/wasm-fragment/<dir>/index.html` (cross-origin isolation), not in the games-ui iframe, so:
-
-- **Catalogue and bundle.** List the slug in `NEW_TAB_SLUGS` and `MULTIPLAYER_SLUGS` (`games-ui/src/app/games.constants.ts`). If the bundle directory differs from the slug, map it in `BUNDLE_DIR` (`three-wizards` is served from `cave/`). games-ui opens the tab with `launch_uid`, `session_id`, `slot_index`, `character_id`, or `watch=1` for a watcher.
-- **Host protocol.** The page has no parent to answer `SD_SSE_SUBSCRIBE` / `SD_API_REQUEST`, so `scripts/godot-top-level-host.js` (inlined by `scripts/patch-godot-html.py`) answers them itself: it relays `/games/api/game/stream?sessionId=` as `SD_SSE_EVENT` and serves an allow-list of API calls (control/input/view writes, `GET /api/sessions/<id>`).
-- **Writes.** `game_bridge.gd` `send_control` posts to `/games/api/controls/<character_id>` with `X-Session-Id`; the BFF fans the movement out to the table. A watcher (`watch=1`) sends nothing and its own Player is hidden.
-- **Seats.** Session movement events carry the sender's `slot`, so each client draws remote members from it; a client ignores events for its own `characterId`.
-- **Bridge extension.** Connect the Rust signals with `ConnectFlags::DEFERRED`: `HostBridge` emits them from inside its own `&mut self` methods, and a synchronous delivery re-enters a bound node (`bind_mut() failed, already bound`) and aborts the whole game.
-- **Toolchain.** See the Godot 4.7 note in `CLAUDE.md` if you export with 4.7.
-

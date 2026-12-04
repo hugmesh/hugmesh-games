@@ -332,7 +332,7 @@ describe('GamesCatalogComponent card geometry (GUI-34)', () => {
       const cards = Array.from(host.querySelectorAll<HTMLElement>('[data-testid^="games-card-"]'));
       expect(cards.length).toBe(LIVE.length);
       // Not vacuous: the long badge is rendered, in full, on the two cards from the report.
-      for (const slug of ['dodecahedron']) {
+      for (const slug of ['three-wizards', 'dodecahedron']) {
         expect(host.querySelector(`[data-testid="games-badge-${slug}"]`)?.textContent?.trim()).toBe(BADGE_UNAVAILABLE);
       }
       if (width === 1232) {
@@ -405,8 +405,7 @@ describe('availabilityOf', () => {
   it('is here for web-native, new-tab for the five SAB bundles, unavailable without a bundle', () => {
     expect(availabilityOf(game('chess'), wasm)).toBe('here');
     expect(availabilityOf(game('cave'), wasm)).toBe('new-tab');
-    expect(availabilityOf(game('three-wizards'), wasm)).toBe('new-tab'); // BUNDLE_DIR: served as the cave bundle
-    expect(availabilityOf(game('dodecahedron'), wasm)).toBe('unavailable');
+    expect(availabilityOf(game('three-wizards'), wasm)).toBe('unavailable');
     expect(availabilityOf(game('mystery'), wasm)).toBe('here');
   });
 });
