@@ -67,8 +67,6 @@
                                      (left)="onLeft()"></hug-games-session-panel>
           }
         }
-      } @else if (multiplayer() && !choice()) {
-        <hug-games-play-together [slug]="slug" [gameName]="name()" (choose)="onChoose($event)"></hug-games-play-together>
       } @else {
         <div class="hg-panel open-tab" data-testid="games-play-open-tab-panel">
           <p>{{ newTabReason }}</p>
@@ -76,10 +74,6 @@
             Open {{ name() }} in a new tab
           </button>
         </div>
-        @if (choice()?.session; as session) {
-          <hug-games-session-panel [session]="session" [watching]="!!choice()?.watching" [isCreator]="isCreator()"
-                                   (left)="onLeft()"></hug-games-session-panel>
-        }
       }
       @if (!multiplayer()) {
         <p class="hg-muted note" data-testid="games-play-note">{{ inShellNote }}</p>

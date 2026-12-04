@@ -126,14 +126,6 @@ func _on_movement_json(payload_json: String) -> void:
 func _on_state_updated(state: Dictionary) -> void:
 	if not state.has("action") or state["action"] == null:
 		return
-	# In a shared session every member's movement arrives here. GameBridge records whose
-	# avatar this Player is (-2 = a watcher, owns none); another character's events belong
-	# to that member's avatar, which the lobby moves, not to this one.
-	var local_cid: int = int(get_parent().get_meta("local_character_id", -1))
-	if local_cid == -2:
-		return
-	if local_cid >= 0 and state.has("characterId") and int(state["characterId"]) != local_cid:
-		return
 	var pressed: bool = state.get("pressed", false)
 	# Verbose diagnostic — remove once spell chain is confirmed reliable in the wild.
 	print("[player] state_updated action=", state["action"], " pressed=", pressed)

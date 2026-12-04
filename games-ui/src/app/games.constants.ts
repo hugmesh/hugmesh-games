@@ -12,7 +12,6 @@ export const NEW_TAB_SLUGS: readonly string[] = [
   'cave',
   'chess-godot',
   'dodecahedron',
-  'three-wizards',
   'field',
   'shadows-of-the-net',
 ];
@@ -57,22 +56,11 @@ export const MULTIPLAYER_SLUGS: readonly string[] = [
   'tron',
   'bomberman',
   'asteroids-duel',
-  // Three Wizards (Godot): opens in its own tab, which carries the session in its URL and runs
-  // its own small host bridge there (no parent window to relay for it).
-  'three-wizards',
 ];
 
 export function isMultiplayerSlug(slug: string): boolean {
   return MULTIPLAYER_SLUGS.includes(slug);
 }
-
-/**
- * Games whose bundle directory is not their slug. Three Wizards is one game with chapters; the asset
- * tier serves each chapter's export under its own name, and the first chapter (the cave) is where a
- * new game starts. The manifest lists it as a federated remote, not a wasm-game row, so the catalog
- * offers it from this map instead.
- */
-export const BUNDLE_DIR: Readonly<Record<string, string>> = { 'three-wizards': 'cave' };
 
 /** Absolute same-origin path of a bundle's document, served by the
  *  wasm-fragment tier behind the fe-gateway (`Path=/_remotes/wasm-fragment/**`,
@@ -82,7 +70,7 @@ export function bundleUrl(
   launchUid?: string | null,
   extra?: Readonly<Record<string, string>>,
 ): string {
-  const base = `/_remotes/wasm-fragment/${encodeURIComponent(BUNDLE_DIR[slug] ?? slug)}/index.html`;
+  const base = `/_remotes/wasm-fragment/${encodeURIComponent(slug)}/index.html`;
   const q = new URLSearchParams();
   if (launchUid) q.set('launch_uid', launchUid);
   for (const [k, v] of Object.entries(extra ?? {})) q.set(k, v);
@@ -163,7 +151,7 @@ function bundleDir(slug: string, remoteEntryUrl: string | null): string {
     const path = remoteEntryUrl.split(/[?#]/)[0];
     return path.slice(0, path.lastIndexOf('/') + 1);
   }
-  return `/_remotes/wasm-fragment/${encodeURIComponent(BUNDLE_DIR[slug] ?? slug)}/`;
+  return `/_remotes/wasm-fragment/${encodeURIComponent(slug)}/`;
 }
 
 /**
