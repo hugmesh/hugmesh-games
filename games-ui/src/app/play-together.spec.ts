@@ -192,6 +192,18 @@ describe('ShellBridgeService', () => {
     const statuses = frameWin.postMessage.calls.allArgs().map((a) => a[0].payload.status);
     expect(statuses).toEqual([403, 403]);
   });
+
+  it('lets the game read its own session (and nothing else) with a GET', async () => {
+    send({ type: 'SD_API_REQUEST', payload: { requestId: 7, method: 'GET', path: '/api/sessions/S1' } });
+    send({ type: 'SD_API_REQUEST', payload: { requestId: 8, method: 'GET', path: '/api/users/search' } });
+    await until(() => frameWin.postMessage.calls.count() >= 2);
+    expect(fetches.length).toBe(1);
+    expect(fetches[0].url).toBe('/games/api/sessions/S1');
+    expect(fetches[0].init.method).toBe('GET');
+    expect(fetches[0].init.body).toBeUndefined();
+    const statuses = frameWin.postMessage.calls.allArgs().map((a) => a[0].payload.status).sort();
+    expect(statuses).toEqual([200, 403]);
+  });
 });
 
 describe('PlayTogetherComponent', () => {
@@ -423,5 +435,43 @@ describe('GamePlayComponent for a multiplayer game', () => {
     http.expectOne((r) => r.url === '/games/api/sessions').flush([]);
     f.destroy();
     http.expectOne('/games/api/games/launches/U1').flush(null, { status: 204, statusText: 'No Content' });
+  });
+
+  it('a new-tab game (Three Wizards) also asks first, then opens its tab with the table in the URL', async () => {
+    await TestBed.configureTestingModule({
+      imports: [GamePlayComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: routeFor('three-wizards') }],
+    }).compileComponents();
+    http = TestBed.inject(HttpTestingController);
+    const open = spyOn(window, 'open');
+    const f = TestBed.createComponent(GamePlayComponent);
+    f.detectChanges();
+    http.expectOne('/games/api/games').flush([{ id: 1, name: 'Three Wizards', slug: 'three-wizards', description: null, thumbnailUrl: null, sortOrder: 0 }]);
+    http.expectOne('/games/api/games/three-wizards/launch').flush({ uid: 'U9', expiresAt: 'x', gameSlug: 'three-wizards' });
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="games-together"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="games-play-open-tab"]')).toBeNull(); // not before a choice
+    http.expectOne('/games/api/characters').flush([{ id: 4, name: 'me' }]);
+    http.expectOne('/games/api/sessions/invites').flush([]);
+    http.expectOne((r) => r.url === '/games/api/sessions').flush([]);
+
+    f.componentInstance.onChoose({ session: sess(), slotIndex: 1, characterId: 4, watching: false });
+    f.detectChanges();
+    http.expectOne('/games/api/sessions/S1').flush(sess());
+    http.expectOne('/games/api/sessions/S1/watchers').flush([]);
+    el.querySelector<HTMLButtonElement>('[data-testid="games-play-open-tab"]')!.click();
+    expect(open).toHaveBeenCalledWith(
+      '/_remotes/wasm-fragment/cave/index.html?launch_uid=U9&session_id=S1&slot_index=1&character_id=4', '_blank', 'noopener');
+
+    f.componentInstance.onChoose({ session: sess(), slotIndex: null, characterId: null, watching: true });
+    f.detectChanges();
+    http.match((r) => r.url.startsWith('/games/api/sessions/S1')).forEach((r) => r.flush(r.request.url.endsWith('watchers') ? [] : sess()));
+    f.componentInstance.openInNewTab();
+    expect(open).toHaveBeenCalledWith(
+      '/_remotes/wasm-fragment/cave/index.html?launch_uid=U9&session_id=S1&watch=1', '_blank', 'noopener');
+    f.destroy();
+    http.expectOne('/games/api/games/launches/U9').flush(null, { status: 204, statusText: 'No Content' });
   });
 });
