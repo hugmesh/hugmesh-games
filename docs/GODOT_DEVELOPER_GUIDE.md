@@ -79,7 +79,7 @@ You need not choose: both paths read the same exports. The federated path adds a
 
 ## Running the Godot editor against the live stack
 
-Each project under `games/<slug>/` opens directly in Godot 4.7 (the projects' `config/features` say `4.7`). `scripts/api_client.gd` picks between native run and web export:
+Each project under `games/<slug>/` opens directly in Godot 4.6 (the projects' `config/features` say `4.6`). `scripts/api_client.gd` picks between native run and web export:
 
 ```
 Editor / native run  → fetch('http://localhost:8080/api/…')

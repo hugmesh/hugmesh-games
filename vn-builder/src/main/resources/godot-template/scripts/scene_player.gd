@@ -149,7 +149,7 @@ func _apply_portrait(res_path: String) -> void:
 # ResourceLoader, not FileAccess).
 #
 # NOTE: not export-verified in CI (no Godot toolchain / export templates in
-# the build env). Needs an export smoke on a machine with Godot 4.7 + Web
+# the build env). Needs an export smoke on a machine with Godot 4.6 + Web
 # templates.
 func _load_texture(res_path: String) -> Texture2D:
     if res_path == "":

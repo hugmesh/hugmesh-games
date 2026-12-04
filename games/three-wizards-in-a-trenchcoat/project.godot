@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Three Wizards In A Trenchcoat"
 run/main_scene="res://scenes/cave.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [display]

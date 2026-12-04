@@ -6,7 +6,7 @@ From database to browser, with the rules that hold the federated stack together.
 
 ## Mental model
 
-One repository, four languages (Java, TypeScript, GDScript, Rust), four runtimes. The BFF is Java 25 + Spring Boot 4.0 + WebFlux + R2DBC + JDBC. The frontend is TypeScript + Angular standalone components + Module Federation. The games are GDScript + Godot 4.7, with one Rust GDExtension shared across them. The GraalVM native build of the BFF is the same Java code, with a sub-second cold start.
+One repository, four languages (Java, TypeScript, GDScript, Rust), four runtimes. The BFF is Java 25 + Spring Boot 4.0 + WebFlux + R2DBC + JDBC. The frontend is TypeScript + Angular standalone components + Module Federation. The games are GDScript + Godot 4.6, with one Rust GDExtension shared across them. The GraalVM native build of the BFF is the same Java code, with a sub-second cold start.
 
 ## How requests are shaped
 

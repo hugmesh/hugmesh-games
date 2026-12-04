@@ -16,7 +16,7 @@ RUN ./mvnw -q package -DskipTests
 # from the in-cluster artifact mirror instead of github.com. The default below keeps
 # dev/CI builds working off the public GitHub releases.
 FROM eclipse-temurin:25-jdk AS godot
-ARG GODOT_VERSION=4.7.2-stable
+ARG GODOT_VERSION=4.6-stable
 ARG GODOT_RELEASE_BASE_URL=https://github.com/godotengine/godot/releases/download
 RUN set -eux; \
     apt-get update; \

@@ -99,10 +99,9 @@ build-rust: deps-rust build-rust-wasm sync-bridge-addon
 	@echo "→ Building HugMesh Bridge GDExtension (native)..."
 	@# api-custom: regenerate the extension_api.json against the
 	@# user's actual Godot binary. Without this, gdext's baked-in
-	@# bindings (pinned to 4.6) panic on any other Godot release with
+	@# 4.6-stable bindings panic on a 4.6.x patch release with
 	@# "Failed to load class method … Make sure gdext and Godot are
-	@# compatible". GODOT4_BIN is what gdext's build.rs reads. Use the stock
-	@# Godot 4.7.x binary (the Gentoo build cannot load the extension).
+	@# compatible". GODOT4_BIN is what gdext's build.rs reads.
 	cd $(RUST_DIR) && \
 	  GODOT4_BIN="$(shell command -v $(GODOT) 2>/dev/null || echo $(GODOT))" \
 	  cargo build --release --features api-custom
@@ -159,15 +158,8 @@ build-rust-wasm: $(RUST_WASM_DOCKERFILE)
 	@# `-Cpanic=abort` override is silently dropped, producing a wasm
 	@# that imports __cpp_exception (Godot's web template can't satisfy
 	@# that and the bundle fails to instantiate at runtime).
-	@# gdext's baked-in bindings lag the engine (4.7 changed the Variant layout, so the wasm
-	@# build fails a size assertion), and the container has no Godot: dump the extension API
-	@# from the SAME Godot the web export uses and hand it to cargo (feature api-custom-json).
-	@command -v $(GODOT) >/dev/null 2>&1 || { echo "ERROR: '$(GODOT)' not found — set GODOT=/path/to/godot 4.7.x (needed to dump extension_api.json for the wasm build)"; exit 1; }
-	mkdir -p $(RUST_DIR)/target
-	cd $(RUST_DIR)/target && $(GODOT) --headless --dump-extension-api >/dev/null
-	docker run --rm -v "$(PWD):/work" -w /work/$(RUST_DIR) \
-	  -e GODOT4_GDEXTENSION_JSON=/work/$(RUST_DIR)/target/extension_api.json $(RUST_WASM_IMAGE) \
-	  cargo build --release --target wasm32-unknown-emscripten --features api-custom-json
+	docker run --rm -v "$(PWD):/work" -w /work/$(RUST_DIR) $(RUST_WASM_IMAGE) \
+	  cargo build --release --target wasm32-unknown-emscripten
 	@# Docker-built artefacts land owned by root; chown back to the
 	@# invoking user via a quick container so subsequent host-side
 	@# cargo / cp / rm commands work without sudo.
@@ -353,7 +345,7 @@ build-godot: build-rust
 
 .PHONY: godot-export-tools build-with-godot
 GODOT_TOOLS_DIR := tools/godot-export
-GODOT_MAKER_VERSION ?= 4.7.2-stable
+GODOT_MAKER_VERSION ?= 4.6-stable
 
 godot-export-tools:
 	@echo "→ Fetching Godot $(GODOT_MAKER_VERSION) headless + Web export templates into $(GODOT_TOOLS_DIR)/"
@@ -864,7 +856,7 @@ e2e-bdd: gen-certs
 
 # ── BDD e2e with REAL Godot exports (@godot scenarios) ───────────────────────
 # Same TLS stack as e2e-bdd PLUS the docker-compose.godot.yml overlay so the
-# rpg/vn builders run genuine Godot 4.7 Web exports (Six Realms build → biome
+# rpg/vn builders run genuine Godot 4.6 Web exports (Six Realms build → biome
 # exploration → two-player session). Requires the host toolchain from
 # `make godot-export-tools`. Only the @godot-tagged scenarios run; the plain
 # e2e-bdd target skips them via the tagged Before hook (E2E_GODOT_ENABLED).
