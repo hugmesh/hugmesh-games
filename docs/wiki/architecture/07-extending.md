@@ -49,7 +49,12 @@ The web-native family (chess + 13 more) uses a different recipe: **no Godot and 
 
 > **⚠ wasm-fragment bakes at image build.** The `wasm-fragment` nginx `COPY`s `backend/src/main/resources/assets/levels` at *image build* time. Rebuild its image whenever a bundle changes: `docker compose build wasm-fragment`. The launch path is `/_remotes/wasm-fragment/<slug>/`, a generic host-nginx proxy present in both `nginx.conf` and `nginx-tls.conf`. `/api/assets/levels/<slug>/` is the BFF fallback.
 
-Test each engine with a Node WASM functional test (`games/_shared/test/<slug>-wasm.test.mjs`) and a DOM-light frontend smoke test under `games/<slug>/test/`. [`e2e/games-arch`](../../../e2e/games-arch/README.md) exercises the end-to-end launch. The "Web-native games" section of [CLAUDE.md](../../../CLAUDE.md) has the full pattern.
+Test each engine with a Node WASM functional test (`games/_shared/test/<slug>-wasm.test.mjs`) and a DOM-light frontend smoke test under `games/<slug>/test/`. [`e2e/games-arch`](../../../e2e/games-arch/README.md) exercises the end-to-end launch.
+
+Two things to know when you build and install a core:
+
+- **Installed file names.** `make build-games-wasm` leaves its output in `extensions/<crate>/target/wasm32-unknown-unknown/release/` and copies nothing over the tracked binaries. Cargo always names the file `hugmesh_<game>_wasm.wasm`, but chess, connect-four, dots-and-boxes, go and gomoku ship as `hugmesh_<game>.wasm` (no `_wasm`), and their loader JS fetches that exact name. Rename those five when you install, and run `make test-games-js` before swapping a rebuilt core in.
+- **No resync.** The simpler engines have no `from_state` operation (chess has `from_fen`), so a dropped or reordered relay event leaves the guest showing an "out of sync" banner instead of resyncing its engine.
 
 > **🔭 Roadmap — future ports.** [`docs/game-ports-backlog.md`](../../game-ports-backlog.md) lists future game ports (kdegames / FPS / RTS). Each row is a future epic, not yet built. The server-authoritative FPS/RTS sim engines exist (🚧 [`docs/realtime-server-authoritative-design.md`](../../realtime-server-authoritative-design.md)), but no realtime title is catalog-launchable yet.
 

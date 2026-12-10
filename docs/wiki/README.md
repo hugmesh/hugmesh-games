@@ -117,5 +117,4 @@ flowchart TB
 | [`docs/publishing/diagrams-rendered/`](../publishing/diagrams-rendered/) | Every marble + topology diagram rendered to PNG (git-ignored output). | `make docs-diagrams` |
 | [`docs/PLAN-module-federation-and-native.md`](../PLAN-module-federation-and-native.md) | The 898-line plan that produced the federated topology. Pre-rename language. | — |
 | [`docs/GODOT_DEVELOPER_GUIDE.md`](../GODOT_DEVELOPER_GUIDE.md) | Slug contract, presets, asset registration. | — |
-| [`CLAUDE.md`](../../CLAUDE.md) | Contributor onboarding for AI + human pair-programmers. | — |
 | [`README.md`](../../README.md) | Setup, build, deploy, troubleshooting. | — |
