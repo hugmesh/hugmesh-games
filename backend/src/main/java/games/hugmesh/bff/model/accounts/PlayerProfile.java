@@ -22,7 +22,7 @@ import java.time.Instant;
  * accounts.{players,producers,mods}). See decisions/020-per-role-
  * schema-split.md.
  */
-@Table(schema = "accounts", name = "players")
+@Table("accounts.players")
 public class PlayerProfile implements Persistable<String> {
 
     @Id

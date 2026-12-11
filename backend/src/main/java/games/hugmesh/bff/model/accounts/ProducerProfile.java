@@ -13,7 +13,7 @@ import java.time.Instant;
  * load-bearing producer state: stable contact email, jurisdiction,
  * and the originating application id for the audit chain.
  */
-@Table(schema = "accounts", name = "producers")
+@Table("accounts.producers")
 public class ProducerProfile {
 
     @Id

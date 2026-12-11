@@ -14,7 +14,7 @@ import java.time.Instant;
  * given session report first ({@code primary} → {@code secondary}
  * → fall through to any mod with the matching game scope).
  */
-@Table(schema = "accounts", name = "mods")
+@Table("accounts.mods")
 public class ModProfile {
 
     public static final String SLOT_PRIMARY   = "primary";
