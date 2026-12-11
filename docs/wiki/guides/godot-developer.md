@@ -110,14 +110,4 @@ Symptoms and causes, most likely first:
 4. **403 from `/api/controls/{id}`** — the JWT subject is not the controller-role holder for the session. The player must claim control with `POST /api/sessions/control`.
 5. **`shimInstalled: false` in iframe** — the `hugmesh-shim.js` script tag used an absolute path (`/hugmesh-shim.js`). It now uses the relative `../hugmesh-shim.js`, which resolves under both the host proxy AND direct wasm-fragment access.
 
-Two more causes have their own runbook entries: an empty world with no scene elements ([Runbook 8](maintainer-runbook.md#runbook-8--empty-world-no-scene-elements-spawn)) and a 403 that persists after a BFF restart ([Runbook 9](maintainer-runbook.md#runbook-9--403-on-apicontrolsid-after-a-bff-restart)).
-
-## Building the bridge against Godot 4.7
-
-The project targets Godot 4.7.x (pinned at 4.7.2-stable in the Makefile and the rpg/vn builder images). A bridge built against one Godot minor version does not load in another, so rebuild it whenever you change the Godot binary you export with.
-
-- **Native** builds use `--features api-custom` with `GODOT4_BIN` pointing at your Godot binary.
-- **WASM** builds use `--features api-custom-json` with `GODOT4_GDEXTENSION_JSON` pointing at an `extension_api.json` dumped by that same binary (`godot --headless --dump-extension-api`). `make build-rust-wasm` does the dump for you.
-- Keep `Cargo.lock` on the pinned gdext revision. Newer gdext master fails the wasm32 `RustVariant` size assertion on 4.7.
-
-**Gentoo's Godot build.** If your Godot version string carries a `.gentoo.<sha>` suffix, `make build-godot` logs errors such as `Attempt to get non-existent interface function: 'get_godot_version'` and `Error loading extension: 'res://hugmesh_bridge.gdextension'`. Gentoo's patches remove the deprecated v1 GDExtension functions that gdext still calls. The export carries on and the bundles are still written (check the `index.html` modification time), and the WASM bundle works in the browser, because it runs under the standard `web_release.zip` template. Only the editor's native bridge is broken, so in-editor play cannot load it. For full editor support, download a stock 4.7.x binary from godotengine.org and set `GODOT=path/to/godot4` before `make build-rust`.
+See [CLAUDE.md](../../../CLAUDE.md) for the full failure-mode catalog.

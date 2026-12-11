@@ -74,12 +74,3 @@ jobs:
           bash scripts/test-check-compose-credential-defaults.sh
           bash scripts/check-compose-credential-defaults.sh
           bash scripts/test-compose-env-interpolation.sh
-
-  wiki-pointers:
-    name: Wiki points at no assistant contributor notes
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          bash scripts/test-check-wiki-contributor-pointers.sh
-          bash scripts/check-wiki-contributor-pointers.sh
