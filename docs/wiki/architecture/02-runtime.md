@@ -137,7 +137,7 @@ The host nginx serves the host bundle and a set of `location /_remotes/<slug>/` 
 | `admin` | `remote-shell` | `./AdminShell`, `./UploadShell` and `./SessionsShell`. All three expose under `federation_modules.slug='admin'`, so `/admin`, `/admin/games` and `/admin/sessions` share a build. |
 | `mod` | `remote-shell` | `./ModShell`, the per-game moderation surface. Mounted on `/mod`, gated by `mod_game_scopes`. |
 | `publisher` | `remote-shell` | `./PublisherShell`: uploads and per-game grants. Mounted on `/publisher`, gated by `publisher_game_scopes`. |
-| `api-docs` | `remote-shell` | `./DocsShell` (plus `./ApiExplorer` and `./ApiReference`), an OpenAPI explorer: live `/v3/api-docs`, with a fallback path per service. Mounted at `/admin/docs`. The BFF serves `/v3/api-docs` to admins only in the prod profile. |
+| `api-docs` | `remote-shell` | `./DocsShell` (plus `./ApiExplorer` and `./ApiReference`), an OpenAPI explorer: live `/v3/api-docs`, with a fallback path per service. Mounted at `/admin/docs`. The BFF serves `/v3/api-docs` to games admins (`ROLE_GAMES_ADMIN`) only in the prod profile. |
 | `games-three-wizards` | `remote-game` | `./GameRoot`, a Web Component (`createCustomElement`) with `@Input`s `chapterSlug`, `chapterId`, `launchUid`, `sessionId`, `slotIndex` and `localCharacterId`. Renders cave and field. |
 | `games-dodecahedron` | `remote-game` | `./GameRoot`, same pattern, single chrome-less scene. Takes `launchUid` only. |
 | `games-rpg-maker` | `remote-shell` | `./RpgMakerShell`, a Mudlet-shaped RPG editor. Drives the `rpg-builder/` side service at `/api/rpg/*`. Mounted at `/rpg-maker`. |
@@ -153,6 +153,14 @@ The host nginx serves the host bundle and a set of `location /_remotes/<slug>/` 
 
 Casdoor is reachable only from inside the compose network. The BFF exchanges credentials for tokens at `POST /api/auth/token`. It verifies JWTs against the anonymous `/.well-known/jwks` endpoint, not `/api/get-jwks`, which needs admin auth and would 401 on every request. The `game_access` table enforces per-game visibility; see [04 — Data model](04-data-model.md).
 
+Every admin gate requires `ROLE_GAMES_ADMIN`, never `ROLE_ADMIN`. `CasdoorAuthorities` emits that authority when `GamesAdminPolicy` says the caller is a games admin: the derived `games_admin` role on a token from either realm, the realm's own `admin` role only on a token from the games realm (Casdoor org `threewizards`). The realm is read from the token's `iss`. On one issuer `CASDOOR_ORGANIZATION` (no default; blank stops the BFF at boot) names the realm; on two issuers (`APP_TENANCY_ISSUERS`) `APP_SECURITY_GAMES_REALM_ISSUERS` lists the games realm's issuer and is required. See [05 — Who is a games admin](05-api-reference.md#who-is-a-games-admin) and [decision 029](../decisions/029-two-realm-games-bff.md).
+
+## Mesh-mounted mode (`games-ui/`)
+
+The topology above is the **standalone portal**: [`frontend/`](../../../frontend/) is the host, and the twelve remotes plus `wasm-fragment` are its compose services. The HugMesh host shell mounts the games screens a second way, from [`games-ui/`](../../../games-ui/): a self-contained Angular workspace built as **one** native-federation remote named `games` (`games-ui/federation.config.js`). It exposes `./routes` (`GAMES_ROUTES`: the member catalog and the in-shell play screen), which the shell mounts at `/games`, and `./admin-routes` (`GAMES_ADMIN_ROUTES`: overview, live sessions, session logs, access rules, settings) at `/games/admin`. It is built with `--base-href=/games/`, served by its own unprivileged nginx with a nonce'd CSP, and every call goes to the same-origin prefix `/games/api/**` (the fe-gateway's `games-bff` route, which strips the prefix); the remote never calls a bare `/api/*`.
+
+In that mode the backend is an ordinary mesh BFF: it trusts the systems Casdoor's JWKS, `CASDOOR_ORGANIZATION` is the systems org, and the gateway turns the `bff_session` cookie into the bearer on every request. There is no games-realm login, no password grant and no browser-held token. `games-ui/` has no `federation_modules` row, no `docker-compose.yml` service, no Makefile target and no image in the release workflow; it builds on its own (`cd games-ui && npm ci && npm run build -- --base-href=/games/`, `docker build -f games-ui/Dockerfile games-ui`). Bundle upload, publisher and mod grants, kick/ban and games-realm role sync stay in the standalone portal, and the mounted Settings screen says so. See the README section *Mesh-mounted mode*.
+
 ## Server-Sent Events — nine channels on one stream
 
 [`GameStreamController`](../../../backend/src/main/java/games/hugmesh/bff/controller/GameStreamController.java) merges **nine** SSE channels onto a single `Flux<ServerSentEvent>`:
@@ -163,7 +171,7 @@ Casdoor is reachable only from inside the compose network. The BFF exchanges cre
 
 The `input`, `audio` and `wasm-console` channels belong to the generalised input surface for gamepad, mouse, keyboard, touch and audio; see [04 — Data model](04-data-model.md#generalised-input-event-surface). The `session-control` channel carries session lifecycle events (pause / resume / close): per-session when a `sessionId` is supplied, global otherwise.
 
-A keepalive is an SSE comment line, not a named event. A stream opened with `?sessionId=` needs a JWT and an active membership in that session (401 or 403 otherwise). Admins may watch any session. The global stream stays open to anonymous spectators.
+A keepalive is an SSE comment line, not a named event. A stream opened with `?sessionId=` needs a JWT and an active membership in that session (401 or 403 otherwise). Games admins (`ROLE_GAMES_ADMIN`) and superadmins may watch any session. The global stream stays open to anonymous spectators.
 
 Subscribers pick channels with the EventSource listener model (`source.addEventListener('input', cb)`). One merged connection spares the host page from opening N EventSources.
 

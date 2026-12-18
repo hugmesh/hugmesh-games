@@ -63,7 +63,8 @@ class GameStreamControllerMembershipTest {
         when(gameStateService.sessionControlStream(org.mockito.ArgumentMatchers.anyString())).thenReturn(Flux.never());
         when(gameTimeService.timeStream()).thenReturn(Flux.never());
 
-        ctl = new GameStreamController(gameStateService, gameTimeService, sessionMemberRepo);
+        ctl = new GameStreamController(gameStateService, gameTimeService, sessionMemberRepo,
+                games.hugmesh.bff.security.GamesAdminPolicy.gamesRealm());
     }
 
     private static Jwt jwt(String subject, String... roles) {
@@ -137,5 +138,50 @@ class GameStreamControllerMembershipTest {
         StepVerifier.create(ctl.stream("session-abc", jwt("admin-uid", "admin")))
                 .thenCancel()
                 .verify();
+    }
+
+    @Test
+    void an_invited_watcher_may_subscribe_to_the_session_stream_but_a_stranger_may_not() {
+        var watcherRepo = mock(games.hugmesh.bff.repository.SessionWatcherRepository.class);
+        when(sessionMemberRepo.findActive("s1", "watcher")).thenReturn(Mono.empty());
+        when(sessionMemberRepo.findActive("s1", "stranger")).thenReturn(Mono.empty());
+        when(watcherRepo.findActive("s1", "watcher"))
+                .thenReturn(Mono.just(new games.hugmesh.bff.model.SessionWatcher()));
+        when(watcherRepo.findActive("s1", "stranger")).thenReturn(Mono.empty());
+        var withWatchers = new GameStreamController(gameStateService, gameTimeService, sessionMemberRepo,
+                games.hugmesh.bff.security.GamesAdminPolicy.gamesRealm(), watcherRepo);
+
+        StepVerifier.create(withWatchers.stream("s1", jwt("watcher")))
+                .thenCancel()
+                .verify();
+        StepVerifier.create(withWatchers.stream("s1", jwt("stranger")))
+                .expectErrorSatisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode())
+                        .isEqualTo(HttpStatus.FORBIDDEN))
+                .verify();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void a_session_movement_event_names_the_senders_seat_and_an_unseated_sender_goes_out_unchanged() {
+        var seated = new games.hugmesh.bff.model.PlayerMovement(7L, 1L, 1.5, 0.0, -2.0, 0.0, "MOVE_LEFT", true, 3L);
+        var stray  = new games.hugmesh.bff.model.PlayerMovement(99L, 1L, 0.0, 0.0, 0.0, 0.0, "JUMP", true, 4L);
+        var member = mock(games.hugmesh.bff.model.SessionMember.class);
+        when(member.getCharacterId()).thenReturn(7L);
+        when(member.getSlotIndex()).thenReturn(1);
+        when(sessionMemberRepo.findActiveBySession("s1")).thenReturn(Flux.just(member));
+        when(gameStateService.movementStream("s1")).thenReturn(Flux.just(seated, stray).concatWith(Flux.never()));
+
+        var events = ctl.stream("s1", jwt("admin-uid", "admin"))
+                .filter(e -> "movement".equals(e.event()))
+                .take(2)
+                .map(e -> e.data())
+                .collectList()
+                .block(java.time.Duration.ofSeconds(5));
+
+        assertThat(events).hasSize(2);
+        var first = (java.util.Map<String, Object>) events.get(0);
+        assertThat(first).containsEntry("characterId", 7L).containsEntry("slot", 1)
+                .containsEntry("x", 1.5).containsEntry("action", "MOVE_LEFT").containsEntry("pressed", true);
+        assertThat(events.get(1)).isSameAs(stray);
     }
 }

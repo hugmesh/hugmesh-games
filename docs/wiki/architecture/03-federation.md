@@ -145,6 +145,10 @@ const url = `/_remotes/wasm-fragment/${this._levelSlug}/index.html?${params}`;
 
 The cache-busting `t=...` parameter is deliberate. The iframe HTML is small and cheap, but without it the browser tends to cache the page across rebuilds and show a stale Godot bundle.
 
+## The mesh-mounted remote is not in this manifest
+
+[`games-ui/`](../../../games-ui/) is also a native-federation remote, but of the HugMesh host shell, not of this host. Its name (`games`), its exposed modules (`./routes`, `./admin-routes`) and its mount points (`/games`, `/games/admin`) are a contract with that shell, so changing them breaks the shell's games views. It does not appear in `federation_modules`, `GET /api/federation/manifest`, `app.routes.ts` or the host nginx; `games-ui/federation-base.js` is its own copy of the shared-dependency contract. See [02 — Mesh-mounted mode](02-runtime.md#mesh-mounted-mode-games-ui).
+
 ## Error handling
 
 When a federated chunk fails to load (host nginx down, remote returned 500, network drop), the host's [`AppComponent`](../../../frontend/src/app/app.component.ts) catches it from `Router.events`. It shows a banner with the readable label of the broken route and a *Retry* button. The label comes from `FEDERATED_ROUTE_LABELS`, listed most-specific first so `/admin/games` resolves before `/admin`.

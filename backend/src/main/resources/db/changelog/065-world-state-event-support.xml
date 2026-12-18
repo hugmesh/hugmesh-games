@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+      world/state rows for the five board games that broadcast it
+      (hugmesh-games#15, step 1).
+
+      Each of these games' onLocalInput returns a host-authoritative `world`
+      payload, which games/_shared/game-frame.js sends as kind `world`,
+      type `state` (sse-host-client.js sendWorld):
+
+        connect-four, dots-and-boxes, go, gomoku, reversi
+
+      052-2 seeded world/state for bomberman, battleship, tron and
+      asteroids-duel, and 050 for chess, but not for these five. With
+      app.input.gate3-enabled=true, InputEventController's gate 3 would refuse
+      their board broadcast. The flag stays off (its default); this only adds
+      the rows it would read.
+
+      ON CONFLICT DO NOTHING + a tableExists precondition, like 052-2, so a
+      re-run on partial state is a no-op. Append only.
+    -->
+    <changeSet id="065-1-world-state-event-support" author="hugmesh">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="game_event_support"/>
+        </preConditions>
+        <sql>
+            INSERT INTO game_event_support (game_slug, event_kind, event_type, direction) VALUES
+                ('connect-four',   'world', 'state', 'both'),
+                ('dots-and-boxes', 'world', 'state', 'both'),
+                ('go',             'world', 'state', 'both'),
+                ('gomoku',         'world', 'state', 'both'),
+                ('reversi',        'world', 'state', 'both')
+            ON CONFLICT (game_slug, event_kind, event_type) DO NOTHING;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

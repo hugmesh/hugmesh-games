@@ -40,10 +40,13 @@ The 14 web-native game cores build separately. `make build-games-wasm` compiles 
 ## Docker compose (recommended)
 
 ```bash
+make db-env                     # once: writes random Postgres passwords into the git-ignored .env
 docker compose up -d            # postgres + cassandra + casdoor + bff + frontend + remotes
 make e2e                        # builds the images, starts the TLS stack, runs the Playwright suite
 make e2e-native                 # same, with the BFF swapped for the GraalVM native image
 ```
+
+`docker-compose.yml` carries no database password literal: the three Postgres services, `casdoor`, `api`, `rpg-builder` and `vn-builder` read `GAMES_DB_PASS`, `RPG_BUILDER_DB_PASS` and `VN_BUILDER_DB_PASS` with a `${VAR:?...}` guard, so compose refuses to start until `make db-env` (or an export) has set them. `make test-db-passwords` is the offline guard that no compose or Spring file grows a literal again. The `api` service sets `CASDOOR_ORGANIZATION=threewizards`; the BFF has no default for it and stops at boot when it is blank (see [05 — Who is a games admin](05-api-reference.md#who-is-a-games-admin)).
 
 The base `docker-compose.yml` binds the frontend port to `127.0.0.1` by default (`${FRONTEND_BIND:-127.0.0.1:}${FRONTEND_PORT:-8080}`), so a fresh clone cannot expose the BFF or Postgres to the LAN by accident. Two knobs change that:
 
@@ -61,10 +64,11 @@ Docker 29+ deprecated the legacy in-daemon image builder. Without `docker-buildx
 Casdoor randomises the seed credentials for each fresh database. First-time setup:
 
 ```bash
-docker compose up -d
+make db-env && docker compose up -d
 docker compose logs casdoor 2>&1 | grep -A4 "Casdoor seed credentials"
-# Copy Client Secret + admin pass + player pass into a new .env at repo root:
-cat > .env <<EOF
+# Append Client Secret + admin pass + player pass to the .env that make db-env wrote
+# (>> not >: a fresh > would drop the database passwords and compose would refuse to start):
+cat >> .env <<EOF
 CASDOOR_CLIENT_ID=twclient001
 CASDOOR_CLIENT_SECRET=<paste from log>
 CASDOOR_ADMIN_PASS=<paste from log>
@@ -73,7 +77,7 @@ EOF
 docker compose up -d --force-recreate api frontend
 ```
 
-The BFF restart-loops on a Casdoor secret mismatch. See also [CLAUDE.md](../../../CLAUDE.md).
+The BFF restart-loops on a Casdoor secret mismatch. Re-pin `.env` from `docker compose logs casdoor`, as the [maintainer runbook](../guides/maintainer-runbook.md) describes.
 
 ## GraalVM native image
 
@@ -89,6 +93,19 @@ The native build needs reflection hints for the DTO records that cross the JSON 
 [`R2dbcConvertersConfig`](../../../backend/src/main/java/games/hugmesh/bff/config/R2dbcConvertersConfig.java) fixes a different problem. It registers the `OffsetDateTime` / `LocalDateTime` to `Instant` converters that native-image would otherwise skip.
 
 In the native stack, Liquibase runs in a separate init container, not in the binary. See [decision 004](../decisions/004-graalvm-native.md).
+
+## Release channels
+
+[`.github/workflows/release.yml`](../../../.github/workflows/release.yml) builds, signs and pushes five images, `ghcr.io/hugmesh/hugmesh-games/{backend,frontend,rpg-builder,vn-builder,wasm-fragment}`. It runs on a push to `main`, to a `release/X.Y` branch or to a `v*` tag, and on `workflow_dispatch`; it has no `pull_request` trigger on purpose. [`scripts/check_version.py`](../../../scripts/check_version.py) reads the [`VERSION`](../../../VERSION) file and checks that the three poms and the frontend `package.json` and its lockfile agree with it, and that the jar names the three Java Dockerfiles copy and the Makefile's backend jar path are the version-free `<finalName>` each pom builds (`make check-version`). A bump therefore edits only those six version files. [`scripts/release-channel.sh`](../../../scripts/release-channel.sh) decides from the ref what a run may publish; the channel comes from the tag, never from a setting:
+
+| Ref | Tags pushed |
+|---|---|
+| `main` | `:main` and `:sha-<12>` |
+| `release/X.Y` | `:sha-<12>` only |
+| `vX.Y.Z-beta.N` (the commit must be on `main`) | `:X.Y.Z-beta.N`, `:beta`, `:sha-<12>` |
+| `vX.Y.Z` (the commit must be on `release/X.Y`) | `:X.Y.Z` and `:sha-<12>`, plus `:X.Y` when no newer `vX.Y.*` is published and `:latest` when no newer stable is published |
+
+So betas ship from `main` and stable releases from a `release/X.Y` branch. `:X.Y.Z` is never overwritten; `:beta` follows the most recent beta run; a patch on an older stable line moves `:X.Y` but not `:latest`. The script re-runs right before the push and before the GitHub release, because a newer stable can publish while a run is in flight. [`scripts/test-release-channel.sh`](../../../scripts/test-release-channel.sh) is its offline test. The mesh-mounted [`games-ui/`](../../../games-ui/) image is not among the five; it builds on its own (`docker build -f games-ui/Dockerfile games-ui`).
 
 ## The publishing pipeline
 

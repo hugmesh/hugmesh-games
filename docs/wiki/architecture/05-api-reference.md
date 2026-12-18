@@ -2,7 +2,7 @@
 
 > Mirror of [`chapters/05-api-reference.tex`](../../publishing/architecture/chapters/05-api-reference.tex).
 
-This page accompanies the generated Javadoc at [`docs/publishing/javadoc-output/index.html`](../../publishing/javadoc-output/) and the live OpenAPI document at `/v3/api-docs` (public with the `dev` profile, `ROLE_ADMIN` only in prod). It lists every controller once, with its endpoints, its auth rule and a one-line contract.
+This page accompanies the generated Javadoc at [`docs/publishing/javadoc-output/index.html`](../../publishing/javadoc-output/) and the live OpenAPI document at `/v3/api-docs` (public with the `dev` profile, `ROLE_GAMES_ADMIN` only in prod). It lists every controller once, with its endpoints, its auth rule and a one-line contract.
 
 The PDF version of this chapter ([`chapters/05-api-reference.tex`](../../publishing/architecture/chapters/05-api-reference.tex)) has TikZ **marble diagrams** for each reactive controller and service (sources in [`docs/publishing/architecture/marbles/`](../../publishing/architecture/marbles/), rendered to PNG by `make docs-diagrams`). On GitHub the same flows appear as the **mermaid pipeline flowcharts** below. The per-endpoint pipelines are in the [root README API reference](../../../README.md#api-reference).
 
@@ -50,7 +50,7 @@ flowchart LR
     Input(["POST /api/realtime/{sessionId}/input"]) --> Tick
     Tick --> Stream(["GET /api/realtime/stream — Flux&lt;ServerSentEvent&gt; snapshots"])
     Tick --> Log(["GET /api/realtime/{sessionId}/log"])
-    Recover(["POST /api/admin/realtime/{sessionId}/recover<br/>(ROLE_ADMIN)"]) --> Tick
+    Recover(["POST /api/admin/realtime/{sessionId}/recover<br/>(ROLE_GAMES_ADMIN)"]) --> Tick
 ```
 
 **`GameUploadService` — the transactional install pipeline.**
@@ -77,7 +77,7 @@ Public token exchange against Casdoor. It has one endpoint.
 
 | Method | Path | Notes |
 |---|---|---|
-| `POST` | `/api/auth/token` | Exchanges username + password for a Casdoor access token via ROPC (`grant_type=password`). The `client_secret` is injected server-side — the browser never sees it. The federated `login` remote calls this directly. |
+| `POST` | `/api/auth/token` | Exchanges username + password for a Casdoor access token via ROPC (`grant_type=password`). The `client_secret` is injected server-side — the browser never sees it. The federated `login` remote calls this directly. On success the BFF parses the returned JWT and warms `UserDirectoryService`'s `(issuer, username) → casdoor id` cache. |
 
 **Call example.**
 ```bash
@@ -106,7 +106,7 @@ data: {"dayNumber":3,"hour":18,"minute":40}
 
 : keepalive
 ```
-The keepalive is an SSE comment line, sent at connect and every 15 s. With `?sessionId=` the stream needs a bearer token and an active membership in that session (*401*, *403*); admins may watch any session.
+The keepalive is an SSE comment line, sent at connect and every 15 s. With `?sessionId=` the stream needs a bearer token and an active membership in that session (*401*, *403*); games admins (`ROLE_GAMES_ADMIN`) and superadmins may watch any session.
 
 **Client disconnects:** the `Sinks.Many` instances stay open (`autoCancel=false`). A reconnect gets a fresh subscription on the same sinks.
 
@@ -157,7 +157,7 @@ Public game-clock snapshot — same DTO that the `time` SSE channel emits.
 
 ### `DiagnosticsController` — `/api/diagnostics`
 
-`POST /api/diagnostics/wasm-console` — forwarded WASM-iframe console lines. `ROLE_ADMIN` only, and only while the debug-mode flag is on (see `DebugModeController` below); otherwise *403*. Stamps a server timestamp and pushes onto the `wasm-console` SSE channel so admin docs explorers can mirror crashes live.
+`POST /api/diagnostics/wasm-console` — forwarded WASM-iframe console lines. `ROLE_GAMES_ADMIN` only, and only while the debug-mode flag is on (see `DebugModeController` below); otherwise *403*. Stamps a server timestamp and pushes onto the `wasm-console` SSE channel so admin docs explorers can mirror crashes live.
 
 ### `CspReportController` — `/api/security/csp-report`
 
@@ -173,8 +173,14 @@ Anonymous resolver for the appeal email address shown to revoked users. It reads
 |---|---|---|---|
 | `POST` | `/api/producer-contacts` | JWT | Producer / mod application submitted via the `producer-registration` federated remote. One row per submission in `producer_contacts`; status starts `PENDING`. |
 | `GET`  | `/api/producer-contacts/me` | JWT | Caller's own submission history (newest first). |
-| `GET`  | `/api/admin/producer-contacts` | `ROLE_ADMIN` | PENDING submissions, oldest first. |
-| `POST` | `/api/admin/producer-contacts/{id}/decision` | `ROLE_ADMIN` | `{status: 'APPROVED'\|'REJECTED', reviewerNotes?}`. Records the status, the reviewer and the time; *409* if the row is no longer PENDING. It does not write `accounts.producers` / `accounts.mods` and does not grant a Casdoor role. |
+| `GET`  | `/api/admin/producer-contacts` | `ROLE_GAMES_ADMIN` | PENDING submissions, oldest first. |
+| `POST` | `/api/admin/producer-contacts/{id}/decision` | `ROLE_GAMES_ADMIN` | `{status: 'APPROVED'\|'REJECTED', reviewerNotes?}`. Records the status, the reviewer and the time; *409* if the row is no longer PENDING. It does not write `accounts.producers` / `accounts.mods` and does not grant a Casdoor role. |
+
+## Who is a games admin
+
+Every admin gate in this BFF — the `/api/admin/**` matcher, `GET /api/games/launches`, the admin launch revoke, the OpenAPI spec in prod and every admin `@PreAuthorize` below — requires `ROLE_GAMES_ADMIN`, never `ROLE_ADMIN`. `CasdoorAuthorities` emits that one authority exactly when [`GamesAdminPolicy`](../../../backend/src/main/java/games/hugmesh/bff/security/GamesAdminPolicy.java) says so: the derived `games_admin` role counts on a token from either realm; the realm's own `admin` role counts only on a token from the games realm (Casdoor org `threewizards`). `ROLE_ADMIN` alone is the platform admin on a mesh and opens nothing here; `ROLE_SUPERADMIN` alone is not a games admin either, and the legacy Casdoor `isAdmin` boolean never counts. The raw-JWT checks (session pause/resume, the character and item admin overrides, the stream and realtime bypasses, upload scope, scoped session logs) ask the same bean, so they admit exactly the principals the `hasRole('GAMES_ADMIN')` matchers do.
+
+Which realm a token comes from is read from its signature-bound `iss`, never from a claim. On a BFF with one issuer, `casdoor.organization` (`CASDOOR_ORGANIZATION`, no default: a blank value stops the BFF at boot) says which realm that is. On a BFF that trusts both Casdoors (`APP_TENANCY_ISSUERS` with two entries), `app.security.games-realm-issuers` (`APP_SECURITY_GAMES_REALM_ISSUERS`) lists the games realm's issuer and is required; the BFF refuses to boot without it. `mod`, `publisher` and `producer` are games-realm names too: a systems-realm token earns those capabilities only from `ROLE_GAMES_MOD`, `ROLE_GAMES_PUBLISHER` and `ROLE_GAMES_PRODUCER`, and a platform `ROLE_MOD` opens nothing here. `Roles.fromJwt` canonicalises every entry of the `roles` claim (one leading `ROLE_` stripped, lower case), which is also the form `game_access` role values are stored in. See [decision 029](../decisions/029-two-realm-games-bff.md).
 
 ## Authenticated surface (JWT required)
 
@@ -210,11 +216,11 @@ The REST surface for the server-authoritative FPS/RTS sim engines. The engines a
 | `GET` | `/api/realtime/stream` | SSE stream of authoritative snapshots (`Flux<ServerSentEvent>`). |
 | `GET` | `/api/realtime/{sessionId}/log` | Replay/inspect the command log for a match. |
 
-### `AdminRealtimeController` — `/api/admin/realtime`  *(`ROLE_ADMIN`, 🚧)*
+### `AdminRealtimeController` — `/api/admin/realtime`  *(`ROLE_GAMES_ADMIN`, 🚧)*
 
 | Method | Path | Notes |
 |---|---|---|
-| `POST` | `/api/admin/realtime/{sessionId}/recover` | Recover/rehydrate an authoritative match from Cassandra truth. Admin-only (`@PreAuthorize("hasRole('ADMIN')")`). |
+| `POST` | `/api/admin/realtime/{sessionId}/recover` | Recover/rehydrate an authoritative match from Cassandra truth. Games-admin only (the `/api/admin/**` rule, `hasRole('GAMES_ADMIN')`). |
 
 ### `SessionLogController` — `/api/session-logs`
 
@@ -223,8 +229,8 @@ Per-user session-history reads, with role-scoped variants.
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/api/session-logs/me` | The caller's own session log. |
-| `GET` | `/api/session-logs/admin/{casdoorId}` | Any user's session log. Admin-only (`ROLE_ADMIN`). |
-| `GET` | `/api/session-logs/scoped/{casdoorId}` | A user's session log scoped to the caller's game grants. `ROLE_MOD` / `ROLE_PUBLISHER` / `ROLE_ADMIN`. |
+| `GET` | `/api/session-logs/admin/{casdoorId}` | Any user's session log. `ROLE_GAMES_ADMIN` only. |
+| `GET` | `/api/session-logs/scoped/{casdoorId}` | A user's session log scoped to the caller's game grants. `ROLE_MOD` / `ROLE_PUBLISHER` / `ROLE_GAMES_ADMIN`; a games admin sees every game. |
 
 ### `ProfileController` — `/api/profile/me/{player,producer,mod}`
 
@@ -263,7 +269,7 @@ Per-game KPI ingest from federated game remotes (decision 021, follow-up F2). If
 
 Per-player camera/orientation sample ingest. Authorized through `GameSessionService.authorizeControl` — the JWT subject must be the active member who owns `characterId`. Fans out on the per-session `view` SSE channel admins watch via `/api/admin/sessions/{id}/stream`.
 
-### `ModerationController` — `/api/mod/*` (`ROLE_MOD` or `ROLE_ADMIN`)
+### `ModerationController` — `/api/mod/*` (`ROLE_MOD` or `ROLE_GAMES_ADMIN`)
 
 Per-game moderator actions. Casdoor's `mod` role grants the capability; `mod_game_scopes` decides which games. The BFF rejects every action whose target session's `game_slug` isn't in the caller's active scope.
 
@@ -273,7 +279,7 @@ Per-game moderator actions. Casdoor's `mod` role grants the capability; `mod_gam
 | `POST` | `/api/mod/sessions/{id}/stop` | Force-close a session; *403* if mod isn't scoped to the session's game. |
 | `POST` | `/api/mod/sessions/{id}/kick` | `{targetCasdoorId, reason}`. Stamps `left_at` on the target's session_members row. |
 
-### `PublisherController` — `/api/publisher/*` (`ROLE_PUBLISHER` or `ROLE_ADMIN`)
+### `PublisherController` — `/api/publisher/*` (`ROLE_PUBLISHER` or `ROLE_GAMES_ADMIN`)
 
 Per-game publisher actions. `publisher_game_scopes` decides which games.
 
@@ -302,14 +308,14 @@ Quest catalog (full) and per-character started-quest list.
 
 ### `InputEventController` — `/api/input`
 
-Generalised input ingestion — gamepad / mouse / keyboard / touch / audio / world / control. `POST /api/input/{characterId}` submits an event; `GET /api/input/character/{characterId}` and `GET /api/input/session/{sessionId}` read recent history (membership or ownership required). The web-native relay posts here (see [02](02-runtime.md#browser-side-flow--web-native-host-authoritative)). Every submit passes the validation gates described in [04 — Data model](04-data-model.md#generalised-input-event-surface); gate 3 is implemented but off by default.
+Generalised input ingestion — gamepad / mouse / keyboard / touch / audio / world / control. `POST /api/input/{characterId}` submits an event; `GET /api/input/character/{characterId}` and `GET /api/input/session/{sessionId}` read recent history (membership or ownership required). The web-native relay posts here (see [02](02-runtime.md#browser-side-flow--web-native-host-authoritative)). Gates 0 (authorization), 1 (vocabulary) and 2 (feature flags) are enforced on every event; gate 3 (per-game `game_event_support` opt-in) is implemented but off by default (`app.input.gate3-enabled=false`). See [04 — Data model](04-data-model.md#generalised-input-event-surface) and [README § Known gaps / TODO](../../../README.md#known-gaps--todo).
 
 | Status | When |
 |---|---|
 | *401* | No JWT. |
 | *403* | Session-scoped submit where the caller isn't the active `session_member` owning `characterId`; OR a non-creator submitting `kind:'world'` (authority-spoof defence — only the session creator may post the authoritative world relay); OR a `gameSlug` that doesn't match the session's game. |
 | *400* | `(kind, type)` not in `input_event_types`, or a missing `kind`, `type` or `gameSlug`. The upload-time validator should have caught the first. |
-| *405* | `games.features.<kind>` is `false` or absent, or (for `control:cast`) the `instant_loadout` flag is; with `app.input.gate3-enabled=true`, also a `(slug, kind, type)` triple that isn't an enabled `game_event_support` row. |
+| *405* | Gate 2: `games.features.<kind>` is `false` or absent for the game (an unknown `gameSlug` has no flags and is refused too), or the event has a subsystem flag that is off (`control:cast` needs `instant_loadout`). Gate 3, only when `app.input.gate3-enabled=true` (default `false`): `(slug, kind, type)` is not an enabled `game_event_support` row. |
 
 ### `GameLaunchController` — `/api/games/{slug}/launch` + `/api/games/admin/launches`
 
@@ -317,10 +323,10 @@ Generalised input ingestion — gamepad / mouse / keyboard / touch / audio / wor
 |---|---|---|
 | `POST` | `/api/games/{slug}/launch` | Mints a `launch_uid` (15-minute TTL), snapshots `games.current_version_dir` into the row, returns `{uid, expiresAt, gameSlug}`. *403* if `game_access` hides the game from the caller. |
 | `DELETE` | `/api/games/launches/{uid}` | Owner self-terminate. |
-| `GET` | `/api/games/launches` | Active launches, brand-scoped. `ROLE_ADMIN`. |
-| `DELETE` | `/api/games/admin/launches/{uid}` | Admin force-terminate. `ROLE_ADMIN`. |
+| `GET` | `/api/games/launches` | Active launches, brand-scoped (a superadmin who is also a games admin sees every domain). `ROLE_GAMES_ADMIN`. |
+| `DELETE` | `/api/games/admin/launches/{uid}` | Admin force-terminate. `ROLE_GAMES_ADMIN`. |
 
-### `RoleAdminController` — `/api/admin/role-grants/*` (`ROLE_ADMIN`)
+### `RoleAdminController` — `/api/admin/role-grants/*` (`ROLE_GAMES_ADMIN`)
 
 Admin variant of the publisher role-grant endpoints, plus publisher-scope grants. Bypasses `requireOwns` since admins have global authority.
 
@@ -332,7 +338,7 @@ Admin variant of the publisher role-grant endpoints, plus publisher-scope grants
 | `POST` | `/api/admin/role-grants/grant-mod` | Admin-grants-mod variant. |
 | `POST` | `/api/admin/role-grants/revoke-mod` | Soft-delete. |
 
-### `DebugModeController` — `/api/admin/debug-mode/*` (`ROLE_ADMIN`)
+### `DebugModeController` — `/api/admin/debug-mode/*` (`ROLE_GAMES_ADMIN`)
 
 Runtime toggle for diagnostic ingest from the WASM iframe. Default OFF.
 
@@ -341,7 +347,7 @@ Runtime toggle for diagnostic ingest from the WASM iframe. Default OFF.
 | `GET`  | `/api/admin/debug-mode` | `{wasmConsoleEnabled: boolean}`. |
 | `PUT`  | `/api/admin/debug-mode/wasm-console` | `{enabled: boolean}`. Persists in `system_settings`. |
 
-`DiagnosticsController.POST /api/diagnostics/wasm-console` is now `ROLE_ADMIN` + flag-gated; non-admin callers always get *403*. See [decision 012](../decisions/012-debug-mode-gate.md).
+`DiagnosticsController.POST /api/diagnostics/wasm-console` is `ROLE_GAMES_ADMIN` + flag-gated; other callers always get *403*. See [decision 012](../decisions/012-debug-mode-gate.md).
 
 ### `AvatarController` — `/api/avatars`, `/api/characters/{cid}/avatar`
 
@@ -355,19 +361,19 @@ Saved parametric avatars (decision 028): up to 12 per user, one active. Create, 
 | `PUT` | `/api/characters/{cid}/avatar` | Bind `{avatarId}` to one character. |
 | `GET` | `/api/avatars/{id}/image.svg`, `/model.glb` | Rendered SVG and glTF binary. |
 
-### `AdminSessionStreamController` — `/api/admin/sessions/{id}/stream` (`ROLE_ADMIN`)
+### `AdminSessionStreamController` — `/api/admin/sessions/{id}/stream` (`ROLE_GAMES_ADMIN`)
 
 Per-session SSE merge — movement / world / character / view channels scoped to one session id. The `view` channel is the per-player camera/orientation feed driven by the Rust GDExtension's `view_egress` signal. See [decision 013](../decisions/013-player-view-channel.md).
 
-## Admin surface (`ROLE_ADMIN`, except as noted)
+## Admin surface (`ROLE_GAMES_ADMIN`, except as noted)
 
 ### `AdminController` — `/api/admin`
 
-Dashboard reads, force-disconnect and character moderation, all `ROLE_ADMIN` through the `/api/admin/**` rule: `GET /sessions`, `GET /multiplayer-sessions`, `GET /stats`, `GET /characters`, `PUT /characters/{id}`, `DELETE /sessions/{casdoorId}` (force-disconnect) and `GET /stream` (an SSE merge for the dashboard).
+Dashboard reads, force-disconnect and character moderation, all `ROLE_GAMES_ADMIN` through the `/api/admin/**` rule: `GET /sessions`, `GET /multiplayer-sessions`, `GET /stats`, `GET /characters`, `PUT /characters/{id}`, `DELETE /sessions/{casdoorId}` (force-disconnect) and `GET /stream` (an SSE merge for the dashboard).
 
 ### `GameUploadController` — `/api/admin/games`
 
-Both endpoints take `ROLE_ADMIN` or `ROLE_PUBLISHER`; a publisher is limited to games in `publisher_game_scopes`.
+Both endpoints take `ROLE_GAMES_ADMIN` or `ROLE_PUBLISHER` (the two `/api/admin/games/upload` and `/api/admin/games/*/uploads` matchers sit above the `/api/admin/**` rule); a publisher is limited to games in `publisher_game_scopes`.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -375,6 +381,8 @@ Both endpoints take `ROLE_ADMIN` or `ROLE_PUBLISHER`; a publisher is limited to 
 | `GET` | `/api/admin/games/{slug}/uploads` | Rollback history, newest first; `supersededAt = NULL` marks the current. |
 
 ### `GameAccessController` — `/api/admin/games/{slug}/access`
+
+`ROLE_GAMES_ADMIN`. A `scope='role'` value is stored in canonical form (`Roles.canonical`: one leading `ROLE_` stripped, lower case), so `ROLE_GAMES` typed in the admin UI persists as `games`; the delete path canonicalises the same way.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -384,11 +392,11 @@ Both endpoints take `ROLE_ADMIN` or `ROLE_PUBLISHER`; a publisher is limited to 
 
 ### `RoleProxyController` — `/api/admin/roles`
 
-Server-side proxy of `/api/get-roles?owner=threewizards`. The admin UI's "grant role" dropdown loads the live Casdoor catalog through it, and the browser never sees the Casdoor admin client secret. If Casdoor fails, it returns an empty list (`onErrorReturn`): the dropdown empties and the dashboard keeps running.
+Server-side proxy of Casdoor's `/api/get-roles?owner=<casdoor.organization>` (`threewizards` on the standalone stack). The admin UI's "grant role" dropdown loads the live Casdoor catalog through it, and the browser never sees the Casdoor admin client secret. If Casdoor fails, it returns an empty list (`onErrorReturn`): the dropdown empties and the dashboard keeps running.
 
 ### `AdminActionController` — `/api/admin/actions`
 
-Kick / ban / unban a player: `POST /api/admin/actions/{kick,ban,unban}/{casdoorId}` and `GET /api/admin/actions/{casdoorId}` (history), all `ROLE_ADMIN`. Writes to `admin_actions` and broadcasts on the per-user SSE channel `GET /api/me/admin-actions/stream`, which the host's `AdminActionsListenerService` subscribes to (it closes any open game window via `BroadcastChannel` and redirects to `/banned`). Any authenticated user can read their own status at `GET /api/me/ban-status`. See [howto/kick-or-ban.md](../howto/kick-or-ban.md).
+Kick / ban / unban a player: `POST /api/admin/actions/{kick,ban,unban}/{casdoorId}` and `GET /api/admin/actions/{casdoorId}` (history), all `ROLE_GAMES_ADMIN`. Writes to `admin_actions` and broadcasts on the per-user SSE channel `GET /api/me/admin-actions/stream`, which the host's `AdminActionsListenerService` subscribes to (it closes any open game window via `BroadcastChannel` and redirects to `/banned`). Any authenticated user can read their own status at `GET /api/me/ban-status`. See [howto/kick-or-ban.md](../howto/kick-or-ban.md).
 
 ## BFF service tier
 
@@ -469,6 +477,10 @@ Pure read composition of `game_access`, `player_characters` and `character_quest
 
 Cross-instance fan-out. It posts to an in-process `Sinks.Many<String>` *and* fires a `pg_notify` SQL command, so other pods on the same Postgres see the same events. `onErrorComplete()` swallows publish failures.
 
+### `UserDirectoryService`
+
+Resolves usernames to Casdoor user ids for the relationship endpoints. Usernames are realm-local (decision 029): the cache is keyed `(issuer, name)` and a lookup runs in the caller's realm only. A games-realm caller's miss goes to the games Casdoor's admin API; a systems-realm caller's miss goes to the optional `app.tenancy.systems-directory.*` client, or is answered from the login cache alone when that is unset. Every successful JWT validation and every `POST /api/auth/token` warms the cache.
+
 ### `PositionCacheService`
 
 Cassandra write-through cache for cross-pod position visibility. Keyed by `(characterId, chapterId)` with a 5-minute TTL. See [decision 007](../decisions/007-cassandra-position-cache.md).
@@ -483,7 +495,7 @@ The PDF's marble diagrams cover four scenarios beyond the happy path:
 
 - **Scenario 1 — Unauthenticated request.** The OAuth2 resource-server filter rejects a missing or expired bearer token *before* the controller's reactor pipeline starts. The response is *401*, and no controller code runs.
 - **Scenario 2 — SSE subscriber drops mid-stream.** A browser tab closes and its TCP connection closes. Reactor sees `onCancel` and deregisters the subscription. *The upstream sinks stay open*, because every `Sinks.many()` in this project sets `autoCancel=false`. A reconnect from the same client gets a fresh subscription on the same sink.
-- **Scenario 3 — Admin force-revokes (kicks) a launch.** `ROLE_ADMIN` clicks *kick*; the BFF handles `DELETE /api/games/admin/launches/{uid}` by setting `game_launches.terminated_at` on the row (one `save`, no wider transaction). Bytes already in flight to the player's iframe finish; the next uid-gated asset request for that uid is answered *404*, because the lookup only matches rows with `terminated_at IS NULL`.
+- **Scenario 3 — Admin force-revokes (kicks) a launch.** A games admin (`ROLE_GAMES_ADMIN`) clicks *kick*; the BFF handles `DELETE /api/games/admin/launches/{uid}` by setting `game_launches.terminated_at` on the row (one `save`, no wider transaction). Bytes already in flight to the player's iframe finish; the next uid-gated asset request for that uid is answered *404*, because the lookup only matches rows with `terminated_at IS NULL`.
 - **Scenario 4 — Hot upload rolls back.** The install is the most fragile path, because it writes to two stores: Postgres (the games rows) and the filesystem (the staged bundle directory). When `register.sql` throws inside the transactional block, Reactor's `onError` unwinds. The R2DBC transaction rolls back, and the service removes the new version directory from storage (best effort). The earlier `games.current_version_dir` is unchanged, and the active bundle keeps serving.
 
 ```mermaid
@@ -498,7 +510,7 @@ flowchart LR
     end
     subgraph s3["Scenario 3 — admin kicks a launch"]
         direction LR
-        C1(["ROLE_ADMIN kick — DELETE /api/games/admin/launches/{uid}"]) --> C2["game_launches.terminated_at = now"] --> C3["in-flight bytes finish"] --> C4["next uid-gated asset request → ✗ 404"]:::err
+        C1(["ROLE_GAMES_ADMIN kick — DELETE /api/games/admin/launches/{uid}"]) --> C2["game_launches.terminated_at = now"] --> C3["in-flight bytes finish"] --> C4["next uid-gated asset request → ✗ 404"]:::err
     end
     subgraph s4["Scenario 4 — hot upload rolls back"]
         direction LR

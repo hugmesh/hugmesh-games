@@ -11,8 +11,8 @@
 SHELL := /bin/bash
 .PHONY: all clean build build-rust build-rust-wasm build-games-wasm clean-games-wasm build-godot patch-godot build-backend build-backend-native build-frontend \
         dev-backend dev-frontend install deps-rust deps-frontend seed-db seed-roles deploy \
-        gen-certs e2e e2e-bdd e2e-godot e2e-native e2e-down e2e-logs games-arch-e2e games-arch-e2e-up gen-api \
-        test test-rust test-rust-cores test-backend test-frontend test-godot test-games-js \
+        db-env test-db-passwords test-compose-credentials gen-certs e2e e2e-bdd e2e-godot e2e-native e2e-down e2e-logs games-arch-e2e games-arch-e2e-up gen-api \
+        test test-rust test-rust-cores test-backend test-frontend test-godot test-games-js check-version \
         docs-pdf docs-slides docs-javadocs docs-all docs-bundle docs-clean docs-install-hooks \
         docs-diagrams docs-screenshots docs-screenshots-from-e2e docs-screenshots-harvest \
         docs-userguides docs-openapi-spec docs-openapi-latex \
@@ -83,7 +83,7 @@ PRESETS_shadows-of-the-net            = Shadows-Of-The-Net
 # Flat slug list used by `make seed-roles` and other per-game iteration.
 GAME_SLUGS          = three-wizards dodecahedron chess-godot connect-four-godot shadows-of-the-net
 
-BACKEND_JAR         = $(BACKEND_DIR)/target/hugmesh-gaming-bff-0.1.0-SNAPSHOT.jar
+BACKEND_JAR         = $(BACKEND_DIR)/target/hugmesh-gaming-bff.jar
 FRONTEND_DIST       = $(FRONTEND_DIR)/dist/hugmesh-games-frontend
 
 # ── Full production build ─────────────────────────────────────────────────────
@@ -99,9 +99,10 @@ build-rust: deps-rust build-rust-wasm sync-bridge-addon
 	@echo "→ Building HugMesh Bridge GDExtension (native)..."
 	@# api-custom: regenerate the extension_api.json against the
 	@# user's actual Godot binary. Without this, gdext's baked-in
-	@# 4.6-stable bindings panic on a 4.6.x patch release with
+	@# bindings (pinned to 4.6) panic on any other Godot release with
 	@# "Failed to load class method … Make sure gdext and Godot are
-	@# compatible". GODOT4_BIN is what gdext's build.rs reads.
+	@# compatible". GODOT4_BIN is what gdext's build.rs reads. Use the stock
+	@# Godot 4.7.x binary (the Gentoo build cannot load the extension).
 	cd $(RUST_DIR) && \
 	  GODOT4_BIN="$(shell command -v $(GODOT) 2>/dev/null || echo $(GODOT))" \
 	  cargo build --release --features api-custom
@@ -158,8 +159,15 @@ build-rust-wasm: $(RUST_WASM_DOCKERFILE)
 	@# `-Cpanic=abort` override is silently dropped, producing a wasm
 	@# that imports __cpp_exception (Godot's web template can't satisfy
 	@# that and the bundle fails to instantiate at runtime).
-	docker run --rm -v "$(PWD):/work" -w /work/$(RUST_DIR) $(RUST_WASM_IMAGE) \
-	  cargo build --release --target wasm32-unknown-emscripten
+	@# gdext's baked-in bindings lag the engine (4.7 changed the Variant layout, so the wasm
+	@# build fails a size assertion), and the container has no Godot: dump the extension API
+	@# from the SAME Godot the web export uses and hand it to cargo (feature api-custom-json).
+	@command -v $(GODOT) >/dev/null 2>&1 || { echo "ERROR: '$(GODOT)' not found — set GODOT=/path/to/godot 4.7.x (needed to dump extension_api.json for the wasm build)"; exit 1; }
+	mkdir -p $(RUST_DIR)/target
+	cd $(RUST_DIR)/target && $(GODOT) --headless --dump-extension-api >/dev/null
+	docker run --rm -v "$(PWD):/work" -w /work/$(RUST_DIR) \
+	  -e GODOT4_GDEXTENSION_JSON=/work/$(RUST_DIR)/target/extension_api.json $(RUST_WASM_IMAGE) \
+	  cargo build --release --target wasm32-unknown-emscripten --features api-custom-json
 	@# Docker-built artefacts land owned by root; chown back to the
 	@# invoking user via a quick container so subsequent host-side
 	@# cargo / cp / rm commands work without sudo.
@@ -326,6 +334,7 @@ build-godot: build-rust
 	      exit $$status; \
 	    fi; \
 	    python3 scripts/patch-godot-html.py $$out_dir/index.html $$out_dir/index.side.wasm; \
+	    cp $(GAMES_DIR)/$$game/icon.svg $$out_dir/icon.svg; \
 	    if [ -f $(GAMES_DIR)/$$game/export_required.txt ]; then \
 	      echo "→ [$$game] verifying $$out_dir/index.pck ships every raw-byte runtime file"; \
 	      command -v node >/dev/null 2>&1 || { echo "ERROR: node not found (needed for scripts/verify-godot-pck.mjs)"; exit 1; }; \
@@ -344,7 +353,7 @@ build-godot: build-rust
 
 .PHONY: godot-export-tools build-with-godot
 GODOT_TOOLS_DIR := tools/godot-export
-GODOT_MAKER_VERSION ?= 4.6-stable
+GODOT_MAKER_VERSION ?= 4.7.2-stable
 
 godot-export-tools:
 	@echo "→ Fetching Godot $(GODOT_MAKER_VERSION) headless + Web export templates into $(GODOT_TOOLS_DIR)/"
@@ -664,6 +673,88 @@ $(info → e2e password for this run: $(E2E_PASSWORD)  (saved to $(E2E_CREDENTIA
 endif
 E2E_PLAYER_PASS ?= $(E2E_PASSWORD)
 
+# ── Postgres role passwords (GAMES_DB_PASS / RPG_BUILDER_DB_PASS / VN_BUILDER_DB_PASS)
+# docker-compose.yml REQUIRES all three (`${VAR:?}`) — there is no literal
+# default anywhere, so compose.prod.yml / compose.staging.yml cannot inherit a
+# public value. scripts/db-passwords.sh resolves each one: an exported value
+# wins; else the gitignored .env (which a plain `docker compose` auto-loads);
+# else it generates a random one and persists it there.
+#
+# Same gate rule as E2E_PASSWORD above: compose interpolates EVERY service on
+# EVERY subcommand (`ps`, `logs`, `exec`, `down` included), so every goal that
+# runs compose against docker-compose.yml is listed, not just the ones that
+# start Postgres. `export`ed (not just written to .env) because lan-* pass
+# `--env-file lan.properties`, which stops compose auto-loading .env — only a
+# process env var survives that. Values are never echoed.
+#
+# An EXISTING Postgres volume keeps the password it was initialised with;
+# pin that value in .env (or `docker compose down -v`) — see CLAUDE.md.
+DB_PASSWORD_GOALS = db-env e2e e2e-bdd e2e-godot e2e-native e2e-down e2e-logs \
+                    build-backend-native deploy seed-db gen-api build-with-godot \
+                    games-arch-e2e games-arch-e2e-up lan-up lan-up-tls lan-down \
+                    pentest pentest-dast
+ifneq (,$(filter $(DB_PASSWORD_GOALS),$(MAKECMDGOALS)))
+db_password_resolve = $(shell . $(CURDIR)/scripts/db-passwords.sh && db_passwords_ensure && printf '%s' "$$$(1)")
+GAMES_DB_PASS       := $(call db_password_resolve,GAMES_DB_PASS)
+RPG_BUILDER_DB_PASS := $(call db_password_resolve,RPG_BUILDER_DB_PASS)
+VN_BUILDER_DB_PASS  := $(call db_password_resolve,VN_BUILDER_DB_PASS)
+# Same resolver, same file, same rule for the other credentials the base
+# file and the replica overlay require (`${VAR:?}`, no literal default):
+# ClickHouse, the MinIO root key pair and the replication role.
+CLICKHOUSE_PASSWORD := $(call db_password_resolve,CLICKHOUSE_PASSWORD)
+MINIO_ROOT_USER     := $(call db_password_resolve,MINIO_ROOT_USER)
+MINIO_ROOT_PASSWORD := $(call db_password_resolve,MINIO_ROOT_PASSWORD)
+REPLICATOR_PASSWORD := $(call db_password_resolve,REPLICATOR_PASSWORD)
+ifeq (,$(and $(GAMES_DB_PASS),$(RPG_BUILDER_DB_PASS),$(VN_BUILDER_DB_PASS),$(CLICKHOUSE_PASSWORD),$(MINIO_ROOT_USER),$(MINIO_ROOT_PASSWORD),$(REPLICATOR_PASSWORD)))
+$(error db_passwords_ensure failed to resolve the DB passwords — see scripts/db-passwords.sh)
+endif
+export GAMES_DB_PASS RPG_BUILDER_DB_PASS VN_BUILDER_DB_PASS CLICKHOUSE_PASSWORD MINIO_ROOT_USER MINIO_ROOT_PASSWORD REPLICATOR_PASSWORD
+endif
+
+# ── KEYSTORE_PASSWORD (e2e PKCS12 keystore / truststore)
+# scripts/gen-certs.sh builds the e2e certs with it and docker-compose.e2e.yml
+# REQUIRES it (`${KEYSTORE_PASSWORD:?}`) — no literal default anywhere.
+# Resolved exactly like E2E_PASSWORD (tests/stack/e2e-password.sh, same
+# .e2e-credentials file: exported value wins, else the file, else generate +
+# persist), so the certs an earlier run generated and the password this run
+# opens them with stay in lockstep. The gate lists every goal that runs
+# gen-certs OR interpolates docker-compose.e2e.yml (see the E2E_PASSWORD
+# note above: compose interpolates `:?` on EVERY subcommand).
+KEYSTORE_PASSWORD_GOALS = gen-certs lan-up-tls e2e e2e-bdd e2e-godot e2e-native e2e-down e2e-logs build-backend-native deploy
+ifneq (,$(filter $(KEYSTORE_PASSWORD_GOALS),$(MAKECMDGOALS)))
+KEYSTORE_PASSWORD := $(shell export E2E_CREDENTIALS_FILE="$(E2E_CREDENTIALS_FILE)"; . $(CURDIR)/tests/stack/e2e-password.sh && e2e_keystore_password_ensure && printf '%s' "$$KEYSTORE_PASSWORD")
+ifeq ($(KEYSTORE_PASSWORD),)
+$(error e2e_keystore_password_ensure failed to resolve KEYSTORE_PASSWORD — see tests/stack/e2e-password.sh)
+endif
+export KEYSTORE_PASSWORD
+endif
+
+# Generate (once) / reuse the dev DB passwords in .env so a plain
+# `docker compose up -d` works. Never run this on a prod/staging host.
+db-env:
+	@test -n "$$GAMES_DB_PASS" && test -n "$$RPG_BUILDER_DB_PASS" && test -n "$$VN_BUILDER_DB_PASS" \
+	  && test -n "$$CLICKHOUSE_PASSWORD" && test -n "$$MINIO_ROOT_USER" && test -n "$$MINIO_ROOT_PASSWORD" && test -n "$$REPLICATOR_PASSWORD" \
+	  || { echo "✗ DB passwords resolved but NOT exported to recipes — compose would not see them"; exit 1; }
+	@echo "✓ GAMES_DB_PASS, RPG_BUILDER_DB_PASS, VN_BUILDER_DB_PASS, CLICKHOUSE_PASSWORD, MINIO_ROOT_USER, MINIO_ROOT_PASSWORD, REPLICATOR_PASSWORD resolved (persisted in $${DB_PASSWORDS_FILE:-.env}; values not shown)"
+
+# Resolver self-test + the guard that no compose/Spring file carries a DB
+# password literal again (offline, ~1s; writes only to a temp dir).
+test-db-passwords:
+	python3 -m unittest scripts/test_db_passwords.py
+
+# No credential literal / literal default in the compose files the prod and
+# staging overlays extend (ClickHouse, MinIO, replicator, ... — #57). The
+# self-test proves the guard can still fail, then the guard runs on the real
+# tree; last, the pentest compose profile (which runs docker compose without
+# these make gates) must resolve every `${VAR:?}` its compose files require.
+# Offline, ~3s, bash (+ `docker compose config` when present, no daemon);
+# CI runs all three (release.yml version job, .gitlab-ci.yml
+# test:compose-credentials).
+test-compose-credentials:
+	bash scripts/test-check-compose-credential-defaults.sh
+	bash scripts/check-compose-credential-defaults.sh
+	bash scripts/test-compose-env-interpolation.sh
+
 gen-certs:
 	@echo "→ Generating self-signed certs (or reusing CERT_PATH if set)…"
 	@sh scripts/gen-certs.sh
@@ -773,7 +864,7 @@ e2e-bdd: gen-certs
 
 # ── BDD e2e with REAL Godot exports (@godot scenarios) ───────────────────────
 # Same TLS stack as e2e-bdd PLUS the docker-compose.godot.yml overlay so the
-# rpg/vn builders run genuine Godot 4.6 Web exports (Six Realms build → biome
+# rpg/vn builders run genuine Godot 4.7 Web exports (Six Realms build → biome
 # exploration → two-player session). Requires the host toolchain from
 # `make godot-export-tools`. Only the @godot-tagged scenarios run; the plain
 # e2e-bdd target skips them via the tagged Before hook (E2E_GODOT_ENABLED).
@@ -871,6 +962,15 @@ test-godot:
 	if [ $$status -ne 0 ]; then echo "✗ GDScript suites FAILED"; exit $$status; fi
 	@echo "✓ GDScript suites passed"
 
+# One version for all five images: VERSION must match the three poms and
+# frontend/package.json + its lock. The jar names are version-free (each pom's
+# <finalName>), and the guard checks that the Java Dockerfiles and BACKEND_JAR
+# above copy exactly those names. The release workflow runs the same guard (and
+# its self-test) first.
+check-version:
+	python3 -m unittest scripts/test_check_version.py
+	python3 scripts/check_version.py
+
 test-games-js:
 	@command -v node >/dev/null 2>&1 || { echo "ERROR: node not found"; exit 1; }
 	@status=0; \
@@ -933,7 +1033,9 @@ test-frontend:
 
 dev-backend:
 	@echo "→ Starting Spring Boot API on :8080..."
-	cd $(BACKEND_DIR) && ./mvnw clean spring-boot:run
+	@# The local dev stack is the games realm; the BFF no longer guesses it
+	@# (a blank casdoor.organization stops it at boot).
+	cd $(BACKEND_DIR) && CASDOOR_ORGANIZATION=$${CASDOOR_ORGANIZATION:-threewizards} ./mvnw clean spring-boot:run
 
 dev-frontend:
 	@echo "→ Starting Angular dev server on :4200 (proxy → :8080)..."
