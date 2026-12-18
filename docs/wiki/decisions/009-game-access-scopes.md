@@ -9,10 +9,12 @@
 | Scope | `scope_value` | Meaning |
 |---|---|---|
 | `all` | `NULL` | Every authenticated player can see the game. |
-| `role` | `ROLE_PLAY_<GAME>` (or any Casdoor role name) | Players with that role see the game. |
+| `role` | `play_<game>` (any Casdoor role name, in canonical form) | Players with that role see the game. |
 | `user` | `<casdoor-user-id>` | Named individual sees the game. |
 
-Multiple rows are *unioned*. A game with `(all, NULL)` plus `(user, alice)` is visible to everyone, because the `all` row wins. A game with only `(role, ROLE_PLAY_TWIAT)` plus `(user, alice)` is visible to role-holders OR alice.
+Multiple rows are *unioned*. A game with `(all, NULL)` plus `(user, alice)` is visible to everyone, because the `all` row wins. A game with only `(role, play_twiat)` plus `(user, alice)` is visible to holders of `ROLE_PLAY_TWIAT` OR alice.
+
+A `role` value is stored in canonical form: `Roles.canonical` trims it, strips one leading `ROLE_` (any case) and lowercases it. `GameAccessController` canonicalises the value on both grant and revoke, and the read path compares it against the caller's roles from `Roles.fromJwt`, which are canonical too. So granting `ROLE_PLAY_TWIAT` through the API stores `play_twiat`. A `role` row written straight into the table must use the canonical form, or it matches nobody.
 
 The constraint `uq_game_access_triple (game_id, scope, scope_value)` makes `role` and `user` grants idempotent: `GameAccessController` catches the violation and returns the existing row. An `all` row has `scope_value = NULL`, and Postgres treats NULLs as distinct in a unique constraint. So the constraint does not stop a second `all` row. Readers do not notice, because the visibility query uses `SELECT DISTINCT game_id`. This follows from the DDL and Postgres NULL semantics. It has not been run against a live database.
 
@@ -31,7 +33,7 @@ A single `visibility` enum column would allow one mode per game. A JSON blob wou
 ## How to apply
 
 - **Public by default for newly uploaded games.** The HugMesh Export plugin's `register.sql` inserts an `all` row with `ON CONFLICT (game_id, scope, scope_value) DO NOTHING` (`manifest_builder.gd`). Because `scope_value` is NULL, that clause never fires, so running `register.sql` again adds another `all` row. Admins narrow access afterwards in the admin UI by revoking the `all` row.
-- **Admin UI** — the *Per-game access* card (`upload-remote.component.ts`). It POSTs `{scope, value}` to `/api/admin/games/{slug}/access`. `DELETE` on the same path, with `scope` and `value` query parameters, revokes a row. The roles dropdown reads live from Casdoor through `/api/admin/roles`. An admin may change only games in their own brand (`requireGameDomain`).
+- **Admin UI** — the *Per-game access* card (`upload-remote.component.ts`). It POSTs `{scope, value}` to `/api/admin/games/{slug}/access`. `DELETE` on the same path, with `scope` and `value` query parameters, revokes a row. The roles dropdown reads live from Casdoor through `/api/admin/roles`. Grant, revoke and the access read need a games admin (`hasRole('GAMES_ADMIN')`). A games admin may change only games in their own brand (`requireGameDomain`). A superadmin who is also a games admin skips the brand check; a superadmin alone is not a games admin ([decision 029](029-two-realm-games-bff.md)).
 - **Read path** — `ProgressionService` takes game ids from `GameAccessRepository.findVisibleGameIdsForPrincipal`, filters them by the caller's brand domain, and reads `character_quests` for unlock state. It drives `/api/games/available/{characterId}`. `POST /api/games/{slug}/launch` repeats the visibility check and returns 403 on failure.
 
 ## Trade-offs accepted

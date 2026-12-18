@@ -1,0 +1,56 @@
+@use '../styles/primitives';
+
+.add-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+
+  hug-games-user-picker {
+    flex: 1 1 14rem;
+  }
+}
+
+.notice {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--hug-border);
+
+  &.error {
+    border-color: var(--hug-danger, #c0392b);
+  }
+}
+
+.role {
+  margin: 1rem 0 0.25rem;
+  font-size: 0.95rem;
+
+  .count {
+    opacity: 0.6;
+    font-weight: normal;
+  }
+}
+
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+
+  li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

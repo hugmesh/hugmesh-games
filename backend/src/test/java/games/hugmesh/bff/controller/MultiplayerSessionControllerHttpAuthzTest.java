@@ -168,11 +168,10 @@ class MultiplayerSessionControllerHttpAuthzTest {
 
     @Test
     void pause_modernRoleAdmin_isTreatedAsAdmin() {
-        // FIXED (was pause_modernRoleAdmin_isNotTreatedAsAdmin): a modern admin
-        // token (roles:["admin"] -> ROLE_ADMIN authority, NO isAdmin boolean) IS
-        // recognized as admin by the pause gate via the canonical Roles.isAdmin
-        // check the rest of the BFF uses — so it can pause a session it does not
-        // own (admin moderation bypass).
+        // FIXED (was pause_modernRoleAdmin_isNotTreatedAsAdmin): a games-realm
+        // admin token (roles:["admin"], NO isAdmin boolean) is a games admin
+        // (GamesAdminPolicy, default org threewizards), so it can pause a
+        // session it does not own (admin moderation bypass).
         stubGet("alice");
         when(service.pauseSession(eq(SID), eq("root"), any()))
                 .thenReturn(Mono.just(sessionOwnedBy("alice")));
@@ -184,6 +183,11 @@ class MultiplayerSessionControllerHttpAuthzTest {
                 .expectStatus().isOk();
         verify(service).pauseSession(eq(SID), eq("root"), any());
     }
+
+    // The mesh-realm cases (bare platform admin refused, derived games admin
+    // and games+mod admitted, games member refused) live in
+    // GamesAdminMeshPersonaHttpAuthzTest, which runs with
+    // casdoor.organization=hugmesh so the policy bean and the converter agree.
 
     @Test
     void resume_nonCreatorNonAdmin_is403() {

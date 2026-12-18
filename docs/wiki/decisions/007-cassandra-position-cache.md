@@ -26,7 +26,7 @@ The symptom: "movement across screens on the same player doesn't match." Two pla
 ## Trade-offs accepted
 
 - **5-minute TTL.** A character idle in a chapter for more than 5 minutes depends on Postgres for the next read. The Postgres path is single-digit-millisecond, so the trade is acceptable.
-- **Three-tier writes per position update.** About 3 ms per position write, against about 0.5 ms before. `ControlController` applies no 10 Hz throttle; the write rate follows the client's control events. Only the view samples are throttled to ~10 Hz, in the host's `ApiBridgeService`.
+- **Three-tier writes per position update.** About 3 ms per position write, against about 0.5 ms before. `ControlController` applies no 10 Hz throttle; the write rate follows the client's control events. The ~10 Hz figure belongs to view samples: the local-player camera script calls the bridge's `report_view` at about that rate (`extensions/hugmesh-bridge/src/host_bridge.rs`). The host's `ApiBridgeService` forwards each sample without throttling it.
 - **One more thing to reason about during incidents.** The [data architect overview](../guides/data-architect-overview.md) answers "who is authoritative": Postgres is the source of truth, Cassandra is recoverable from it, and in-memory state is recoverable from Cassandra.
 
 ## Reference

@@ -1,5 +1,7 @@
 package games.hugmesh.bff.controller;
 
+import games.hugmesh.bff.security.GamesAdminPolicy;
+
 import games.hugmesh.bff.repository.SessionMemberRepository;
 import games.hugmesh.bff.security.Roles;
 import games.hugmesh.bff.service.GameStateService;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
@@ -30,10 +33,27 @@ public class GameStreamController {
     private final GameStateService gameStateService;
     private final GameTimeService gameTimeService;
     private final SessionMemberRepository sessionMemberRepo;
+    /** Who is a games admin (realm-aware; see GamesAdminPolicy). */
+    private final GamesAdminPolicy gamesAdmin;
+
+    /** Read-only watchers of a session; may be {@code null} (nobody watches). */
+    private final games.hugmesh.bff.repository.SessionWatcherRepository watcherRepo;
 
     public GameStreamController(GameStateService gameStateService,
                                 GameTimeService gameTimeService,
-                                SessionMemberRepository sessionMemberRepo) {
+                                SessionMemberRepository sessionMemberRepo,
+                                GamesAdminPolicy gamesAdmin) {
+        this(gameStateService, gameTimeService, sessionMemberRepo, gamesAdmin, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public GameStreamController(GameStateService gameStateService,
+                                GameTimeService gameTimeService,
+                                SessionMemberRepository sessionMemberRepo,
+                                GamesAdminPolicy gamesAdmin,
+                                games.hugmesh.bff.repository.SessionWatcherRepository watcherRepo) {
+        this.watcherRepo = watcherRepo;
+        this.gamesAdmin = gamesAdmin;
         this.gameStateService  = gameStateService;
         this.gameTimeService   = gameTimeService;
         this.sessionMemberRepo = sessionMemberRepo;
@@ -85,9 +105,12 @@ public class GameStreamController {
         // input, audio, and WASM-console channels stay global — they're
         // shared infrastructure (game clock, scene transitions, dev-tools)
         // not session state.
+        // A session-scoped movement event also names the sender's seat (`slot`): the Godot
+        // lobby places each remote avatar by slot, and PlayerMovement itself only knows the
+        // character. Global (unscoped) streams keep the plain shape.
         Flux<ServerSentEvent<Object>> movement = (sessionId != null && !sessionId.isBlank()
-                        ? gameStateService.movementStream(sessionId)
-                        : gameStateService.movementStream())
+                        ? withSeat(sessionId, gameStateService.movementStream(sessionId))
+                        : gameStateService.movementStream().map(m -> (Object) m))
                 .map(m -> sse(sseId, "movement", m));
 
         // The `world` SSE event carries BOTH the typed Godot roster WorldState
@@ -164,14 +187,20 @@ public class GameStreamController {
         if (jwt == null) {
             return Flux.error(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         }
-        if (Roles.isAdmin(jwt) || Roles.isSuperadmin(jwt)) {
+        if (gamesAdmin.isGamesAdmin(jwt) || Roles.isSuperadmin(jwt)) {
             return merged;
         }
-        return sessionMemberRepo.findActive(sessionId, jwt.getSubject())
-                .flux()
-                .switchIfEmpty(Flux.error(new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "not a member of session " + sessionId)))
-                .thenMany(merged);
+        // A member may subscribe; so may an invited WATCHER, who gets the same read-only
+        // stream and holds no seat (no controls are authorised for a watcher).
+        Mono<Boolean> allowed = sessionMemberRepo.findActive(sessionId, jwt.getSubject()).hasElement()
+                .flatMap(member -> member || watcherRepo == null
+                        ? Mono.just(member)
+                        : watcherRepo.findActive(sessionId, jwt.getSubject()).hasElement());
+        return allowed
+                .flatMapMany(ok -> ok
+                        ? merged
+                        : Flux.<ServerSentEvent<Object>>error(new ResponseStatusException(HttpStatus.FORBIDDEN,
+                                "not a member of session " + sessionId)));
     }
 
     @Operation(
@@ -188,6 +217,48 @@ public class GameStreamController {
     @GetMapping("/state")
     public Object currentState() {
         return gameStateService.currentState();
+    }
+
+    /**
+     * Adds {@code slot} (the sender's seat in this session) to each movement event.
+     * The character-to-seat map is read on first need and again whenever an event names a
+     * character it does not know (someone joined). An event from a character with no active
+     * seat goes out unchanged rather than being dropped.
+     */
+    private Flux<Object> withSeat(String sessionId, Flux<games.hugmesh.bff.model.PlayerMovement> source) {
+        java.util.Map<Long, Integer> seats = new java.util.concurrent.ConcurrentHashMap<>();
+        return source.concatMap(m -> {
+            Integer known = seats.get(m.characterId());
+            if (known != null) return Mono.just(movementWithSlot(m, known));
+            Flux<games.hugmesh.bff.model.SessionMember> members = sessionMemberRepo.findActiveBySession(sessionId);
+            if (members == null) return Mono.just((Object) m);
+            return members
+                    .doOnNext(sm -> {
+                        if (sm.getCharacterId() != null && sm.getSlotIndex() != null) {
+                            seats.put(sm.getCharacterId(), sm.getSlotIndex());
+                        }
+                    })
+                    .then(Mono.fromSupplier(() -> {
+                        Integer slot = seats.get(m.characterId());
+                        return slot == null ? (Object) m : movementWithSlot(m, slot);
+                    }))
+                    .onErrorReturn((Object) m);
+        });
+    }
+
+    private static Object movementWithSlot(games.hugmesh.bff.model.PlayerMovement m, int slot) {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("characterId", m.characterId());
+        out.put("chapterId", m.chapterId());
+        out.put("x", m.x());
+        out.put("y", m.y());
+        out.put("z", m.z());
+        out.put("rotationY", m.rotationY());
+        out.put("action", m.action());
+        out.put("pressed", m.pressed());
+        out.put("tick", m.tick());
+        out.put("slot", slot);
+        return out;
     }
 
     private ServerSentEvent<Object> sse(AtomicLong id, String event, Object data) {

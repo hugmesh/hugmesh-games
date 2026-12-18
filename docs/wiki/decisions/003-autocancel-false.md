@@ -26,7 +26,7 @@ In a portal where players reload tabs all day, this reads as: "the SSE worked wh
 
 ## Known violations
 
-Two multicast sinks on `origin/main` still use the default `autoCancel=true`:
+Two multicast sinks on `main` still use the default `autoCancel=true`:
 
 - `GameTimeService.timeSink` (`onBackpressureBuffer(16)`). `GameStreamController` serves it as the `time` SSE channel. Its Javadoc states the `autoCancel = true` default.
 - `PgNotificationService.sink` (`onBackpressureBuffer(256)`).
