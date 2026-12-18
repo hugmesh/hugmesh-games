@@ -4,7 +4,7 @@ The pipeline that sends iframe console errors back to the BFF is **off by defaul
 
 ## Prerequisites
 
-- The Casdoor `admin` role (the BFF sees it as `ROLE_ADMIN`).
+- Games admin (`ROLE_GAMES_ADMIN`): on the compose stack, the Casdoor `admin` role. The toggle endpoints and the ingest gate check this authority, not `ROLE_ADMIN`.
 
 ## Read the current state
 

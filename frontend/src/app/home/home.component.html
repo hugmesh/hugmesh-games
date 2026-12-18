@@ -124,11 +124,16 @@
             </div>
           }
 
+          @if (!activeSessionId) {
+            <app-pending-invites />
+          }
+
           @if (activeSessionId) {
             <p class="session-picker-active" role="status">
               ✓ You're in this session as slot <strong>{{ activeSlotIndex }}</strong>.
               Pick a chapter below to launch.
             </p>
+            <app-session-invites [sessionId]="activeSessionId" />
           } @else {
             <div class="session-list-wrap">
               <div class="session-list-head">

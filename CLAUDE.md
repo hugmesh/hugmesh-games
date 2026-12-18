@@ -33,12 +33,22 @@ If you see `findByLevelId` or `level_id` in the source, treat it as a missed-ren
 ## Local dev quickstart
 
 ```bash
+# 0. Stack credentials — docker-compose.yml REQUIRES GAMES_DB_PASS,
+#    RPG_BUILDER_DB_PASS, VN_BUILDER_DB_PASS, CLICKHOUSE_PASSWORD,
+#    MINIO_ROOT_USER and MINIO_ROOT_PASSWORD, and the replica overlay
+#    REPLICATOR_PASSWORD (no literal default anywhere, so prod/staging can
+#    never inherit one). This generates random values into the gitignored
+#    .env, once; re-runs reuse them. An OLD pgdata volume keeps the password
+#    it was created with: pin that value in .env, or `docker compose down -v`
+#    to start fresh. The MinIO console (:9001) login is the pair in .env.
+make db-env
 # 1. First-time setup — Casdoor randomises seed credentials per fresh DB.
 #    Bring the stack up once, copy the printed seed into .env:
 docker compose up -d
 docker compose logs casdoor 2>&1 | grep -A4 "Casdoor seed credentials"
-# Copy Client Secret + admin pass + player pass into a new .env at repo root:
-cat > .env <<EOF
+# Append Client Secret + admin pass + player pass to .env at repo root
+# (APPEND — `>` would wipe the DB passwords step 0 put there):
+cat >> .env <<EOF
 CASDOOR_CLIENT_ID=twclient001
 CASDOOR_CLIENT_SECRET=<paste from log>
 CASDOOR_ADMIN_PASS=<paste from log>
@@ -100,7 +110,8 @@ ERROR: Error loading extension: 'res://hugmesh_bridge.gdextension'.
 **Practical impact:**
 - Editor (`libhugmesh_bridge.so`) is **broken** on Gentoo: F5/local-play in the Godot editor can't load the bridge. Use the WASM bundle in the browser for any bridge-dependent testing.
 - WASM export and browser play both **work** — the `hugmesh_bridge.wasm` is built in Docker and runs under the standard `web_release.zip` template, which still has the v1 functions.
-- For full editor bridge support, use a stock (non-Gentoo) Godot 4.6.x binary: download from godotengine.org and set `GODOT=path/to/godot4` before `make build-rust`.
+- The project targets **Godot 4.7.x** (pinned at 4.7.2-stable in the Makefile and the rpg/vn builder images). For full editor bridge support use a stock (non-Gentoo) 4.7.x binary: download from godotengine.org and set `GODOT=path/to/godot4` before `make build-rust`.
+- **Bridge build against 4.7:** native uses `--features api-custom` with `GODOT4_BIN`; wasm uses `--features api-custom-json` with `GODOT4_GDEXTENSION_JSON` pointing at an `extension_api.json` dumped by that same binary (`godot --headless --dump-extension-api`). `make build-rust-wasm` does the dump for you. Keep `Cargo.lock` on the pinned gdext rev: newer gdext master fails the wasm32 `RustVariant` size assertion on 4.7. A bridge built against one minor version does not load in another, so rebuild it with the export.
 
 ### Web-native games (HTML5 + Rust-engine wasm32) — adding one
 
@@ -246,7 +257,7 @@ Twin federated frontend remotes drive them: [`frontend/projects/games-rpg-maker/
 
 Build pipeline (identical shape in both services): `QUEUED → RENDERING → EXPORTING → UPLOADING → DONE | FAILED`. The worker walks the project tree, renders a Godot 4 source tree under `<workdir>/<job-id>/godot-src/` (with `hugmesh_bridge.gdextension` + the compiled `hugmesh_bridge.wasm` baked into `bin/` so the produced WASM is multiplayer-aware out of the box), runs the Godot Web export (`GodotExporter`), zips the result, and POSTs to the BFF `/api/admin/games/upload` endpoint **with the originating user's bearer token** so the BFF's existing `publisher_game_scopes` check enforces who can ship which slug.
 
-**Real exports (the `EXPORTING` step).** `GodotExporter.exportWeb` runs `godot --headless --export-release "Web"` for real and fails the build loudly on a non-zero exit / timeout / empty bundle — it is NOT a stub anymore. Gated behind `app.build.godot-enabled` (default `false` → dev stub bundles so the upload/register flow still runs without the multi-GB Godot image). To run real builds: `make godot-export-tools` (downloads Godot 4.6 + Web templates into `tools/godot-export/`), then `make build-with-godot` (the [`docker-compose.godot.yml`](docker-compose.godot.yml) overlay flips `app.build.godot-enabled=true`, points `app.build.godot-bin` at the host Godot, and bind-mounts the bridge wasm via `app.build.bridge-dir`). See [`tools/godot-export/README.md`](tools/godot-export/README.md). The whole-project export runs ONCE and is copied into each Area/Act bundle dir (the chapter to boot is selected at runtime). RPG room-to-room navigation works via the generated `scripts/room_index.gd` (room UUID → scene path). Pipeline coverage: `GodotExporterTest`, `Rpg`/`VnGodotProjectRendererTest`, `GodotCompileWorkerTest` (`./mvnw test` in each builder; no Godot needed — the process call is faked).
+**Real exports (the `EXPORTING` step).** `GodotExporter.exportWeb` runs `godot --headless --export-release "Web"` for real and fails the build loudly on a non-zero exit / timeout / empty bundle — it is NOT a stub anymore. Gated behind `app.build.godot-enabled` (default `false` → dev stub bundles so the upload/register flow still runs without the multi-GB Godot image). To run real builds: `make godot-export-tools` (downloads Godot 4.7 + Web templates into `tools/godot-export/`), then `make build-with-godot` (the [`docker-compose.godot.yml`](docker-compose.godot.yml) overlay flips `app.build.godot-enabled=true`, points `app.build.godot-bin` at the host Godot, and bind-mounts the bridge wasm via `app.build.bridge-dir`). See [`tools/godot-export/README.md`](tools/godot-export/README.md). The whole-project export runs ONCE and is copied into each Area/Act bundle dir (the chapter to boot is selected at runtime). RPG room-to-room navigation works via the generated `scripts/room_index.gd` (room UUID → scene path). Pipeline coverage: `GodotExporterTest`, `Rpg`/`VnGodotProjectRendererTest`, `GodotCompileWorkerTest` (`./mvnw test` in each builder; no Godot needed — the process call is faked).
 
 Each Area (RPG) or Act (VN) becomes a Chapter in the BFF, exported as its own `bundle/<area-slug>/index.html`. The host portal's chapter chooser already handles multi-chapter games.
 
@@ -361,6 +372,7 @@ The games BFF is being folded into the hugmesh.net multi-brand architecture (per
 
 - **`DomainRegistry`** ([`security/DomainRegistry.java`](backend/src/main/java/games/hugmesh/bff/security/DomainRegistry.java)) maps a validated token `iss` → brand. Single-issuer / no config ⇒ every token is `default`. `app.tenancy.issuers` (CSV of `issuer=domain`) opts into multi-brand; an unlisted issuer fails closed.
 - **`CasdoorAuthorities`** ([`config/CasdoorAuthorities.java`](backend/src/main/java/games/hugmesh/bff/config/CasdoorAuthorities.java)) is the ONE converter both the single-issuer (`SecurityConfig`) and optional multi-issuer (`TenancyResourceServerConfig`) paths use, so they emit byte-identical authorities. It stamps exactly one issuer-derived `DOMAIN_<x>` and DROPS any `permissions` entry starting with the reserved `ROLE_`/`DOMAIN_` prefixes (authority-injection defence). **Never** key tenant off a user-settable claim (`owner`/`org`/`aud`) — only the validated `iss`.
+- **Two realms** (decision [029](docs/wiki/decisions/029-two-realm-games-bff.md)): one BFF may trust both the games Casdoor and the mesh's systems Casdoor. `GamesAdminPolicy.isGamesRealm(jwt)` answers from the validated `iss` (`app.security.games-realm-issuers`), and everything that reads a role name or a username per realm asks it: never key on `casdoor.organization` alone once a second issuer is possible. `TenancyResourceServerConfig` fetches each issuer's keys from `app.tenancy.jwks-uris` and never runs OIDC discovery.
 - **`Roles`** ([`security/Roles.java`](backend/src/main/java/games/hugmesh/bff/security/Roles.java)) gained gateway-aligned `isSuperadmin` / `isImageBuilder` / fail-closed `domainOf(...)`. `domainOf(authorities)` returns `null` (deny) on ZERO **or** >1 `DOMAIN_` authorities — >1 is the injection signature; never pick the first.
 - **`DomainGuardFilter`** ([`config/DomainGuardFilter.java`](backend/src/main/java/games/hugmesh/bff/config/DomainGuardFilter.java)) is the first thing that *reads* the `DOMAIN_<x>`. When `app.tenancy.domain` names this instance's brand, it 403s (`X-Domain-Denied`) any authenticated non-superadmin token whose domain ≠ that brand — defence-in-depth for compose-network traffic that bypasses the gateway's edge check. **Unset ⇒ complete no-op** (the single-Casdoor default), so single-tenant behaviour is byte-for-byte unchanged.
 
@@ -374,7 +386,7 @@ When you extend this, keep the same shape (mirror `domainApplies`; new `domain` 
 - **PR base**: always `main`. Never push directly to `main`.
 - **Commits**: imperative subject under ~70 chars. Body explains the *why*. Co-author trailer is optional but standard for AI-pair work.
 - **Schema migrations**: append to Liquibase, never edit a previously-merged changeset. Number sequentially. Gate with `<preConditions>` so re-runs are no-ops on partial state.
-- **Tests**: `./mvnw test` for the BFF, `npx ng test` for the Angular host, `cargo test` for the Rust extension. The `GameUploadIntegrationTest` needs Docker socket access (testcontainers); failure of just that test in a sandboxed env is environmental, not a regression.
+- **Tests**: `./mvnw test` for the BFF, `npx ng test` for the Angular host, `cargo test` for the Rust extension. `GameUploadIntegrationTest` and `TwoRealmFullContextTest` need Docker socket access (testcontainers); failure of just those tests in a sandboxed env is environmental, not a regression.
 
 ## Known gaps / TODO
 

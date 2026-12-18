@@ -5,6 +5,10 @@ extends Node
 # events drop silently.
 var _host_bridge: Node = null
 
+# True when the page was opened as a watcher (?watch=1): the event stream drives the
+# scene, but this client sends nothing and its keys do nothing.
+var _watching := false
+
 const KEY_ACTIONS := {
 	KEY_W: "MOVE_FORWARD",  KEY_UP:    "MOVE_FORWARD",
 	KEY_S: "MOVE_BACKWARD", KEY_DOWN:  "MOVE_BACKWARD",
@@ -40,6 +44,19 @@ func _ready() -> void:
 		# HostBridge.dispatch_event into the typed signals scene
 		# scripts already consume.
 		_request_sse_subscription()
+	else:
+		# Local-play mode (Godot editor F5, headless export). No JS bridge,
+		# no parent module, no API. Fake a scene event so scene_loader
+		# runs its bootstrap, and let _unhandled_input below echo movement
+		# events through HostBridge so the player still drives from the
+		# keyboard. Mirrors HostBridge's Standalone mode.
+		print("[GameBridge] local-play mode (no API; keyboard echoes through HostBridge)")
+		var stub_scene := {
+			"sceneType": "cave",
+			"name": "local-play",
+			"elements": [],
+		}
+		_dispatch("scene", stub_scene)
 
 
 # Pause / resume / close handler routed in from the BFF's
@@ -61,19 +78,6 @@ func _on_session_control(action: String, _payload: String) -> void:
 			# iframe anyway; freeing here drops any lingering audio /
 			# physics so the closing animation isn't haunted.
 			tree.quit()
-	else:
-		# Local-play mode (Godot editor F5, headless export). No JS bridge,
-		# no parent module, no API. Fake a scene event so scene_loader
-		# runs its bootstrap, and let _unhandled_input below echo movement
-		# events through HostBridge so the player still drives from the
-		# keyboard. Mirrors HostBridge's Standalone mode.
-		print("[GameBridge] local-play mode (no API; keyboard echoes through HostBridge)")
-		var stub_scene := {
-			"sceneType": "cave",
-			"name": "local-play",
-			"elements": [],
-		}
-		_dispatch("scene", stub_scene)
 
 
 # Dispatch a typed event into the sibling HostBridge node. Drops the
@@ -100,7 +104,8 @@ func _thread_multiplayer_url_params() -> void:
 	return JSON.stringify({
 		sessionId:   params.get('session_id')   || '',
 		characterId: parseInt(params.get('character_id') || '-1', 10),
-		slotIndex:   parseInt(params.get('slot_index')   || '-1', 10)
+		slotIndex:   parseInt(params.get('slot_index')   || '-1', 10),
+		watch:       params.get('watch') === '1'
 	});
 })();
 	""")
@@ -112,8 +117,22 @@ func _thread_multiplayer_url_params() -> void:
 	var sid: String  = parsed.get("sessionId", "")
 	var cid: int     = int(parsed.get("characterId", -1))
 	var slot: int    = int(parsed.get("slotIndex", -1))
+	_watching = bool(parsed.get("watch", false))
 	if sid != "":
 		_host_bridge.set_session_id(sid)
+	# Tell the scene whose avatar the local Player is. The BFF relays every member's
+	# movement to every member, so PlayerController uses this to ignore the others'
+	# (other members are drawn by the lobby from the slot the event carries). A watcher
+	# owns no avatar at all: -2 = "ignore every movement event", and the Player is hidden.
+	if _watching:
+		get_parent().set_meta("local_character_id", -2)
+		var watcher_player := get_parent().get_node_or_null("Player")
+		if watcher_player is Node3D:
+			(watcher_player as Node3D).visible = false
+		print("[GameBridge] watching session %s (read only)" % sid)
+		return
+	if cid >= 0:
+		get_parent().set_meta("local_character_id", cid)
 	if slot >= 0 and cid >= 0:
 		_host_bridge.register_player_slot(slot, cid, true)
 		print("[GameBridge] multiplayer mode — slot=%d, characterId=%d, sessionId=%s" % [slot, cid, sid])
@@ -160,6 +179,8 @@ func _request_sse_subscription() -> void:
 # HostBridge fire whenever the wrapper postMessages a SD_SSE_EVENT.
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _watching:
+		return
 	if event is InputEventKey and not event.is_echo():
 		var key_ev := event as InputEventKey
 		var action: String = KEY_ACTIONS.get(key_ev.keycode, "")
@@ -221,25 +242,38 @@ func send_control(action: String, pressed: bool) -> void:
 	# and attach it as `Authorization: Bearer <token>` so the BFF can
 	# verify the caller via JWT instead of the legacy X-Casdoor-Id
 	# header (which any client could spoof). Same-origin iframe →
-	# window.parent.sessionStorage is reachable; cross-origin would
+	# window.parent.localStorage is reachable (AuthService keeps the
+	# session there so open-in-new-tab stays signed in; sessionStorage
+	# is only a per-tab fallback); cross-origin would
 	# raise SecurityError and we fall through to an unauthenticated
 	# request — the BFF's controller-role check then has no identity
 	# and skips, matching the previous Godot bridge behaviour.
+	# Mesh mode: the bundle is a top-level page under /_remotes/, the BFF is behind /games/api,
+	# and the write is scoped to this session + this member's character. The browser sends the
+	# session cookie (credentials: include); X-Session-Id lets the BFF fan the movement out to
+	# the table. Standalone/dev keeps the old /api/controls/1 path.
 	JavaScriptBridge.eval("""
 (function(){
 	var token = '';
 	try {
-		var raw = window.parent.sessionStorage.getItem('tw_auth');
+		var raw = window.parent.localStorage.getItem('tw_auth')
+				|| window.parent.sessionStorage.getItem('tw_auth');
 		if (raw) {
 			var stored = JSON.parse(raw);
 			token = stored.accessToken || '';
 		}
 	} catch (e) {}
-	var base = (window.location.host === 'localhost:4200') ? 'http://localhost:8080' : '';
+	var q = new URLSearchParams(window.location.search);
+	var mesh = window.location.pathname.indexOf('/_remotes/') === 0;
+	var base = mesh ? '/games' : ((window.location.host === 'localhost:4200') ? 'http://localhost:8080' : '');
+	var sid = q.get('session_id') || '';
+	var cid = sid ? (q.get('character_id') || '1') : '1';
 	var headers = {'Content-Type': 'application/json'};
 	if (token) headers['Authorization'] = 'Bearer ' + token;
-	fetch(base + '/api/controls/1', {
+	if (sid) headers['X-Session-Id'] = sid;
+	fetch(base + '/api/controls/' + encodeURIComponent(cid), {
 		method: 'POST',
+		credentials: 'include',
 		headers: headers,
 		body: '%s'
 	}).then(function(r) {

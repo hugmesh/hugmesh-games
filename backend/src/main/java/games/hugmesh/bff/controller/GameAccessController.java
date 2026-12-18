@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * Admin endpoints for per-game access policy. The Casdoor admin console assigns
- * the {@code admin} role; this controller is gated on {@code ROLE_ADMIN} via
+ * the {@code admin} role; this controller is gated on {@code ROLE_GAMES_ADMIN} via
  * the JWT's {@code roles} claim (see
  * {@link games.hugmesh.bff.config.SecurityConfig#casdoorAuthoritiesConverter()}).
  *
@@ -68,7 +68,7 @@ public class GameAccessController {
 
     @Operation(summary = "List access policies for one game (admin only).")
     @GetMapping("/{slug}/access")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('GAMES_ADMIN')")
     public Flux<GameAccess> list(@PathVariable String slug, @AuthenticationPrincipal Jwt jwt) {
         return requireGameDomain(slug, jwt)
                 .thenMany(gameRepo.findBySlug(slug)
@@ -88,7 +88,7 @@ public class GameAccessController {
             absorbed by the unique constraint.
             """)
     @PostMapping("/{slug}/access")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('GAMES_ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public Mono<GameAccess> grant(@PathVariable String slug,
                                   @RequestBody AccessGrantRequest req,
@@ -104,7 +104,15 @@ public class GameAccessController {
 
         String adminId = jwt != null ? jwt.getSubject() : "system:unknown";
 
-        String scopeValue = "all".equals(req.scope()) ? null : req.value();
+        // scope='role' rows are matched at request time against Roles.fromJwt's
+        // CANONICAL names (one leading ROLE_ stripped, lowercase), so the stored
+        // value is canonicalised the same way: an admin typing "ROLE_GAMES" (the
+        // systems Casdoor spelling the mesh's A4 free-text fallback invites) or
+        // "Games" persists "games" and matches the ROLE_GAMES holder's claim.
+        // 'user' values are Casdoor subject ids and stay verbatim.
+        String scopeValue = "all".equals(req.scope()) ? null
+                : "role".equals(req.scope()) ? Roles.canonical(req.value())
+                : req.value();
 
         // Brand-scope gate (branch tenancy control) AND main's #70 scopeValue normalization
         // are both preserved: an admin may only grant on a game in their own domain, and the
@@ -140,7 +148,7 @@ public class GameAccessController {
 
     @Operation(summary = "Revoke a previously-granted access policy (admin only).")
     @DeleteMapping("/{slug}/access")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('GAMES_ADMIN')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public Mono<Void> revoke(@PathVariable String slug,
                              @RequestParam String scope,
@@ -150,8 +158,13 @@ public class GameAccessController {
             return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "scope must be one of " + VALID_SCOPES));
         }
+        // Same canonical form as grant(): a 'role' rule was stored canonicalised, so
+        // revoking it as ?scope=role&value=ROLE_GAMES must address the stored "games".
+        String scopeValue = "all".equals(scope) ? null
+                : "role".equals(scope) ? Roles.canonical(value)
+                : value;
         return requireGameDomain(slug, jwt).then(gameRepo.findBySlug(slug)
                 .switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown game slug: " + slug)))
-                .flatMap(g -> accessRepo.deletePolicy(g.getId(), scope, "all".equals(scope) ? null : value)));
+                .flatMap(g -> accessRepo.deletePolicy(g.getId(), scope, scopeValue)));
     }
 }

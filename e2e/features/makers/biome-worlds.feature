@@ -2,7 +2,7 @@
 #
 # Every scenario here is tagged @godot: it needs the stack brought up
 # with the docker-compose.godot.yml overlay (app.build.godot-enabled)
-# so the maker produces a real Godot 4.6 Web export, not a dev stub.
+# so the maker produces a real Godot 4.7 Web export, not a dev stub.
 # `make e2e-godot` is the entry point; a plain `make e2e-bdd` run
 # SKIPS these via the tagged Before hook in support/fixtures.ts.
 #

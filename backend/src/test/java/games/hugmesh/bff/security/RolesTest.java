@@ -27,8 +27,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>Non-string entries are coerced via toString().</li>
  *   <li>Reading from {@code Authentication} strips the {@code ROLE_}
  *       prefix Spring's converter prepends.</li>
- *   <li>{@link Roles#isAdmin(Jwt)} is true exactly when the
- *       {@code roles} claim contains {@code admin} (any case).</li>
+ *   <li>Names are CANONICALISED: one leading {@code ROLE_} (any case) is
+ *       stripped before lowercasing, so the systems Casdoor's
+ *       {@code ROLE_ADMIN} / {@code ROLE_GAMES} seeds (a mesh-mounted BFF)
+ *       and the games realm's bare {@code admin} / {@code games} read the
+ *       same; exactly ONE prefix goes ({@code ROLE_ROLE_ADMIN} ->
+ *       {@code role_admin}).</li>
+ *   <li>Who is a games admin is {@link GamesAdminPolicy}'s question (see
+ *       GamesAdminPolicyTest); {@code Roles} only canonicalises names.</li>
+ *   <li>{@link Roles#isSuperadmin(Jwt)} accepts {@code ROLE_SUPERADMIN}.</li>
  * </ul>
  */
 class RolesTest {
@@ -105,12 +112,69 @@ class RolesTest {
         assertThat(Roles.fromAuthentication(null)).isEmpty();
     }
 
+    // ── canonical form: the systems Casdoor seeds ROLE_-prefixed names ────────
+
     @Test
-    void isAdminTrueWhenRolesContainsAdmin() {
-        assertThat(Roles.isAdmin(jwtWith(Map.of("roles", List.of("admin"))))).isTrue();
-        assertThat(Roles.isAdmin(jwtWith(Map.of("roles", List.of("ADMIN"))))).isTrue();
-        assertThat(Roles.isAdmin(jwtWith(Map.of("roles", List.of("player"))))).isFalse();
-        assertThat(Roles.isAdmin(null)).isFalse();
+    void fromJwtStripsOneLeadingRolePrefix() {
+        // The mesh persona shape (hugmesh-generator seed-e2e.sh
+        // LOCAL_OPERATOR_ROLES=ROLE_SUPERADMIN,ROLE_ADMIN,...,ROLE_GAMES).
+        Jwt jwt = jwtWith(Map.of("roles",
+                List.of("ROLE_USER", "ROLE_GAMES", "ROLE_ADMIN", "ROLE_GAMES_ADMIN", "role_Mod")));
+        assertThat(Roles.fromJwt(jwt))
+                .containsExactly("user", "games", "admin", "games_admin", "mod");
+    }
+
+    @Test
+    void fromJwtStripsExactlyOnePrefix() {
+        Jwt jwt = jwtWith(Map.of("roles", List.of("ROLE_ROLE_ADMIN")));
+        assertThat(Roles.fromJwt(jwt)).containsExactly("role_admin");
+        assertThat(GamesAdminPolicy.gamesRealm().isGamesAdmin(jwt)).isFalse();
+    }
+
+    @Test
+    void fromJwtDedupesPrefixedAndBareSpellings() {
+        Jwt jwt = jwtWith(Map.of("roles", List.of("ROLE_ADMIN", "admin", " Admin ")));
+        assertThat(Roles.fromJwt(jwt)).containsExactly("admin");
+    }
+
+    @Test
+    void fromJwtCanonicalisesCasdoorObjectShape() {
+        Jwt jwt = jwtWith(Map.of("roles",
+                List.of(Map.of("name", "ROLE_GAMES", "owner", "hugmesh"), Map.of("name", "admin"))));
+        assertThat(Roles.fromJwt(jwt)).containsExactly("games", "admin");
+    }
+
+    @Test
+    void canonicalHandlesBlankPrefixOnlyAndNull() {
+        assertThat(Roles.canonical(null)).isEmpty();
+        assertThat(Roles.canonical("   ")).isEmpty();
+        assertThat(Roles.canonical("ROLE_")).isEmpty();
+        assertThat(Roles.canonical("ROLE_ Games ")).isEqualTo("games");
+        assertThat(Roles.canonical("ROLES")).isEqualTo("roles"); // not a prefix
+        assertThat(Roles.canonical("role")).isEqualTo("role");
+    }
+
+    @Test
+    void isSuperadminTrueForPrefixedSpelling() {
+        assertThat(Roles.isSuperadmin(jwtWith(Map.of("roles", List.of("ROLE_SUPERADMIN"))))).isTrue();
+        assertThat(Roles.isSuperadmin(jwtWith(Map.of("roles", List.of("superadmin"))))).isTrue();
+        assertThat(Roles.isSuperadmin(jwtWith(Map.of("roles", List.of("ROLE_ADMIN"))))).isFalse();
+    }
+
+    @Test
+    void hasAcceptsPrefixedArgumentAndClaim() {
+        Jwt jwt = jwtWith(Map.of("roles", List.of("ROLE_GAMES")));
+        assertThat(Roles.has(jwt, "games")).isTrue();
+        assertThat(Roles.has(jwt, "GAMES")).isTrue();
+        assertThat(Roles.has(jwt, "ROLE_GAMES")).isTrue();
+        assertThat(Roles.has(jwt, "ROLE_")).isFalse();
+        assertThat(Roles.has(jwt, "")).isFalse();
+    }
+
+    @Test
+    void upperRolesFromJwtStripsThePrefixAsItsDocPromises() {
+        Jwt jwt = jwtWith(Map.of("roles", List.of("ROLE_GAMES", "admin")));
+        assertThat(Roles.upperRolesFromJwt(jwt)).containsExactly("GAMES", "ADMIN");
     }
 
     @Test

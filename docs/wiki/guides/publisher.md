@@ -2,13 +2,15 @@
 
 > A typeset edition lives in [`docs/publishing/userguides/publisher/guide.tex`](../../publishing/userguides/publisher/guide.tex). The two are edited separately and can differ.
 
-What `ROLE_PUBLISHER` lets you do for the games in your scope: upload bundles, build games in the makers, and grant or revoke the mod role. Rolling back a version and editing access policy are admin tasks. The split between you and the admin, and the per-game scope check, work as they do for moderators.
+What `ROLE_PUBLISHER` lets you do for the games in your scope: upload bundles, build games in the makers, and grant or revoke the mod role. Pinning an older version in SQL and editing access policy are admin tasks. The split between you and the admin, and the per-game scope check, work as they do for moderators.
 
 ## Who this is for
 
-You hold the Casdoor role `publisher` (the BFF sees it as `ROLE_PUBLISHER`) AND at least one row in [`publisher_game_scopes`](../architecture/04-data-model.md#multiplayer-session-schema). You answer for one or more games: you upload new bundles and choose their moderators. You do NOT restart services, set access policy, or roll back versions.
+You hold the publisher role AND at least one row in [`publisher_game_scopes`](../architecture/04-data-model.md#multiplayer-session-schema). You answer for one or more games: you upload new bundles and choose their moderators. You do NOT restart services, set access policy, or pin versions.
 
-If a game is not in your scope, an `ROLE_ADMIN` holder grants you the scope row with `POST /api/admin/role-grants/grant-publisher`. That is an API call; no admin page exists for it. See [grant-mod-or-publisher](../howto/grant-mod-or-publisher.md). The BFF checks scope before any state change.
+On the compose stack the publisher role is the Casdoor role `publisher` (the BFF sees it as `ROLE_PUBLISHER`). On a mesh token it is `games_publisher`, which the BFF maps to `ROLE_GAMES_PUBLISHER` and `ROLE_PUBLISHER`; a bare mesh `publisher` counts for nothing here.
+
+If a game is not in your scope, a games admin grants you the scope row with `POST /api/admin/role-grants/grant-publisher`. That is an API call; no admin page exists for it. See [grant-mod-or-publisher](../howto/grant-mod-or-publisher.md). The BFF checks scope before any state change.
 
 ## What you can see
 
@@ -27,7 +29,7 @@ The `/admin` and `/mod` consoles stay closed to you. Different roles, different 
 
 ## What you can do
 
-- **Upload a new bundle** for a game in your scope. `POST /api/admin/games/upload` (multipart field `bundle`) with the HugMesh Export zip. The route accepts `ADMIN` and `PUBLISHER`; for a publisher the BFF checks `publisher_game_scopes` against the slug in the manifest. The BFF validates manifest schema v2, hashes the bundle, atomically moves it to `<gamesDir>/<slug>/<sha-prefix>`, and runs `register.sql` in one Postgres transaction. Earlier versions stay on disk.
+- **Upload a new bundle** for a game in your scope. `POST /api/admin/games/upload` (multipart field `bundle`) with the HugMesh Export zip. The route accepts `GAMES_ADMIN` and `PUBLISHER`; for a publisher the BFF checks `publisher_game_scopes` against the slug in the manifest. The BFF validates manifest schema v2, hashes the bundle, atomically moves it to `<gamesDir>/<slug>/<sha-prefix>`, and runs `register.sql` in one Postgres transaction. Earlier versions stay on disk.
 - **Read upload history.** `GET /api/admin/games/{slug}/uploads` (newest first).
 - **Grant or revoke the mod scope for a game you own.** `POST /api/publisher/grant-mod` and `POST /api/publisher/revoke-mod` with `{targetCasdoorId, gameSlug}`; `GET /api/publisher/games/{gameSlug}/mods` lists the current mods. This adds the per-game scope only. The Casdoor `mod` role must still be assigned in Casdoor.
 - **Author a new game from scratch** without leaving the portal. Two launch buttons on the publisher console open dedicated federated maker remotes in a new tab:
@@ -39,8 +41,8 @@ The `/admin` and `/mod` consoles stay closed to you. Different roles, different 
 ## What you can NOT do
 
 - Grant publisher scope (admin only: `/api/admin/role-grants/grant-publisher`). Admins give you scope; you cannot widen it for yourself or others. You can grant the mod scope, but only for games you own.
-- Pin or roll back a version. No endpoint or button exists; an admin does it in SQL (see [upload-and-rollback-game](../howto/upload-and-rollback-game.md), option B).
-- Edit per-game access policy. `/api/admin/games/{slug}/access` is `ADMIN`-only. Ask an admin.
+- Pin an arbitrary older version. No endpoint or button exists; an admin does it in SQL (see [upload-and-rollback-game](../howto/upload-and-rollback-game.md), option B). You can re-upload an older zip for a game in your scope (option A): an identical bundle reuses its version directory (or recreates it if the pruner removed it) and becomes current.
+- Edit per-game access policy. `/api/admin/games/{slug}/access` is games-admin-only (`ROLE_GAMES_ADMIN`). Ask an admin.
 - Upload for a game outside your scope. 403.
 - Kick or ban players (mod / admin).
 - Toggle WASM-console debug mode (admin).
@@ -56,7 +58,7 @@ The `/admin` and `/mod` consoles stay closed to you. Different roles, different 
 2. Open `/publisher`. *Games you publish* lists every game in your scope. Click one to select it.
 3. To ship a new build: *Upload a bundle* → choose a HugMesh Export zip → *Upload*. The form posts to `POST /api/admin/games/upload`. Wait for the success message (10–30 s for a typical bundle).
 4. Verify: reload the portal, visit `/`, and click the game's card. New launches mount the new version. The browser fetches the federation manifest when the page loads, so a page that was already open needs a reload.
-5. If something is wrong, you cannot roll back yourself. Ask an admin to pin the previous version. [`GameUploadPruner`](administration.md#scheduled-jobs) keeps old versions on disk until the retention cap (default 3 newest).
+5. If something is wrong and you still have the previous zip, upload it again; it becomes the current version (option A in [upload-and-rollback-game](../howto/upload-and-rollback-game.md)). Without the zip, ask an admin to pin the previous version in SQL. [`GameUploadPruner`](administration.md#scheduled-jobs) keeps old versions on disk until the retention cap (default 3 newest).
 6. To gate a new game, ask an admin to add a `scope=role` row (the Casdoor role name, such as `play-three-wizards`) on `/admin/games` → *Per-game access*. Players without that role do not see the game.
 
 ## Common fires
@@ -66,7 +68,7 @@ The `/admin` and `/mod` consoles stay closed to you. Different roles, different 
 | `/publisher` says "You need the publisher or admin role." | The token lacks the `publisher` role | Ask an admin to assign the Casdoor role, then sign in again |
 | `/publisher` says no publisher scopes are assigned | No `publisher_game_scopes` row | Ask an admin to grant scope (`POST /api/admin/role-grants/grant-publisher`) |
 | Upload returns 400 "manifest.schema_version must be 2" | Bundle exported with a stale HugMesh Export plugin | Update the plugin in Godot, re-export |
-| Upload returns 409 | Same SHA already on disk under that slug | The bundle is byte-identical to a prior version; nothing to do |
+| Re-uploading a bundle creates no new directory | The bundle is byte-identical to a version already on disk | Expected: the BFF reuses that version directory and makes it current |
 | Grant/revoke mod fails | The game is not in your scope, or `targetCasdoorId` is wrong | Check *Games you publish* and the Casdoor user id |
 
 ## Where to look next

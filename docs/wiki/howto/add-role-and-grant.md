@@ -6,11 +6,11 @@ Two layers: Casdoor owns the role catalog, the BFF owns visibility policy.
 
 Roles live in Casdoor. The portal recognises:
 
-- `admin` (the BFF turns it into `ROLE_ADMIN`) — admin dashboard access.
+- `admin` — admin dashboard access. On a games-realm token the BFF turns it into `ROLE_GAMES_ADMIN`, the authority every admin endpoint checks (see [05 — Who is a games admin](../architecture/05-api-reference.md#who-is-a-games-admin)).
 - `mod`, `publisher` — the per-game moderator and publisher roles.
 - `play-<slug>` (for example `play-three-wizards`) — per-game play access.
 
-Role names are lowercase in Casdoor and in `game_access.scope_value`. The BFF compares them with the lowercased `roles` claim of the JWT.
+Role names are lowercase in Casdoor and in `game_access.scope_value`. The BFF compares them with the `roles` claim of the JWT in canonical form: one leading `ROLE_` stripped, then lower-cased.
 
 Create the role in the Casdoor admin UI (port-forward to reach it; Casdoor is not publicly exposed — see [decision 008](../decisions/008-casdoor-internal.md)) or with the seed target:
 
@@ -18,7 +18,7 @@ Create the role in the Casdoor admin UI (port-forward to reach it; Casdoor is no
 make seed-roles
 ```
 
-`make seed-roles` creates a `play-<slug>` role for every slug in the Makefile's `GAME_SLUGS` list, through the Casdoor admin API. It needs `curl`, `jq` and `CASDOOR_ADMIN_PASS` (the admin password from the Casdoor logs), and reads `CASDOOR_ENDPOINT` (default `http://localhost:8000`). Add the new game's slug to `GAME_SLUGS` first, then run it. Re-running is harmless: errors on existing roles are ignored.
+`make seed-roles` creates a `play-<slug>` role for every slug in the Makefile's `GAME_SLUGS` list, through the Casdoor admin API. It needs `curl`, `jq` and `CASDOOR_ADMIN_PASS` (the admin password from the Casdoor logs), and reads `CASDOOR_ENDPOINT` (default `http://localhost:8000`). The compose stack publishes no Casdoor port, so forward one first or point `CASDOOR_ENDPOINT` at a Casdoor you can reach. Add the new game's slug to `GAME_SLUGS` first, then run it. Re-running is harmless: errors on existing roles are ignored. The roles are created with `owner=threewizards`, so only the games realm gets them; a mesh player sees a game gated on `play-<slug>` only when the systems Casdoor has the same role ([decision 029](../decisions/029-two-realm-games-bff.md)).
 
 ## 2. Insert the `game_access` row
 

@@ -77,12 +77,12 @@ The install transaction is atomic in Postgres but **NOT** atomic with the on-dis
 
 ## Runbook 6 — No games showing for a player
 
-**Symptom.** A logged-in player sees an empty home page; the admin sees the games normally.
+**Symptom.** A logged-in player sees an empty home page, while an account that holds a grant on those games (a `play-<slug>` role or a `user` row) sees them. Comparing with an admin account proves nothing: admins go through the same `game_access` filter and see a gated game only if they hold its grant too.
 
 1. `curl /api/games/available/{characterId}` with the player's JWT. If it is empty, the access policy is locking them out.
 2. `SELECT ga.* FROM game_access ga JOIN games g ON g.id = ga.game_id WHERE g.slug = '<slug>'` — verify there's at least one row matching the player (an `(all, NULL)` row, or a `(role, play-x)` row whose role they hold).
 3. If a chapter prerequisite is in play, `SELECT * FROM character_quests WHERE character_id = ?` — incomplete prerequisite quests lock chapters.
-4. After a Liquibase rename PR, check that `chapter_prerequisites` exists and its column is `chapter_id`, not `level_id`. PR #24's 028-9/10/11 added the missed rename. The 028-12 follow-up also renamed `scene_elements.level_id → chapter_id`.
+4. After a Liquibase rename PR, check that `chapter_prerequisites` exists and its column is `chapter_id`, not `level_id`. Changesets 028-9 to 028-11 added the missed rename. The 028-12 follow-up also renamed `scene_elements.level_id → chapter_id`.
 
 ## Runbook 7 — Player can't move
 
@@ -131,7 +131,7 @@ A plain `docker compose up -d` (no env-file) binds the frontend to `127.0.0.1` o
 1. Check [`lan.properties`](../../../lan.properties). `FRONTEND_BIND=0.0.0.0:` is already set there; keep the trailing `:`, because it is spliced into the port mapping. `lan.properties` is a docker-compose env-file, and `FRONTEND_BIND` / `FRONTEND_PORT` / `POSTGRES_BIND` are literal KEY=VALUE lines.
 2. Bring the stack up one of two equivalent ways:
    - `make lan-up` — recommended; it prints the reachable URLs afterwards (`lan-info`).
-   - `docker compose --env-file lan.properties up -d` — plain compose, same result.
+   - `docker compose --env-file lan.properties up -d` — plain compose. It works only when `GAMES_DB_PASS`, `RPG_BUILDER_DB_PASS` and `VN_BUILDER_DB_PASS` are exported in your shell: `--env-file` stops compose from reading `.env`, and compose refuses to start without them. `make lan-up` exports them for you.
 3. `make lan-info` — prints every reachable LAN IP + the portal URL.
 4. When done, set `FRONTEND_BIND=127.0.0.1:` and re-run `make lan-up` (or `make lan-down` to stop the stack entirely).
 
@@ -154,5 +154,5 @@ The `auth` zone was raised from `1 r/s burst=4` to `5 r/s burst=20` after the ti
 If a budget is being hit legitimately under load:
 
 1. Watch the `429` rate in nginx access logs (or edge-LB observability) to identify the saturated zone.
-2. Raise the `rate=` for that zone in **both** `nginx.conf` AND `nginx-tls.conf`. The two files MUST stay in lockstep: the e2e and LAN-TLS overlays both mount `nginx-tls.conf`, and drift between them looks like "feature X works in dev but not under HTTPS" (see the drift gotcha in CLAUDE.md).
+2. Raise the `rate=` for that zone in **both** `nginx.conf` AND `nginx-tls.conf`. The two files MUST stay in lockstep: the e2e and LAN-TLS overlays both mount `nginx-tls.conf`, and drift between them looks like "feature X works in dev but not under HTTPS".
 3. Re-deploy the frontend image. The BFF's pod-internal and Cassandra cross-pod rate-limit layers are independent and need no change for an nginx-tier change.

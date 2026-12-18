@@ -28,6 +28,7 @@ See the diagram in [02 — Runtime architecture](../architecture/02-runtime.md#t
 |---|---|
 | [`frontend/`](../../../frontend/) | Angular host (one project). |
 | [`frontend/projects/`](../../../frontend/projects/) | The twelve federated remotes (`login`, `registration`, `producer-registration`, `banned`, `admin`, `mod`, `publisher`, `api-docs`, `games-three-wizards`, `games-dodecahedron`, `games-rpg-maker`, `games-vn-maker`). |
+| [`games-ui/`](../../../games-ui/) | A separate Angular workspace: the single `games` remote that the HugMesh host shell mounts at `/games` and `/games/admin`. It is not part of the compose stack; see [02 — Runtime architecture](../architecture/02-runtime.md). |
 | [`wasm-fragment/`](../../../wasm-fragment/) | Asset-tier nginx that serves Godot bundles. |
 | [`backend/`](../../../backend/) | Spring Boot BFF (WebFlux + R2DBC). |
 | [`games/<slug>/`](../../../games/) | One Godot project per game. |
@@ -45,14 +46,14 @@ See the sequence diagram in [02 — Runtime architecture](../architecture/02-run
 5. `wasm-fragment` serves `index.html` with the COOP / COEP / CORP headers WASM bundles need.
 6. Godot pulls scene JSON from `GET /api/chapters/{id}/scene` and renders.
 
-## Server-Sent Events: one stream, eight channels
+## Server-Sent Events: one stream, nine channels
 
 `GET /api/game/stream` emits **nine typed channels** plus a 15-second keepalive:
 
 | Channel | What it carries |
 |---|---|
 | `movement` | `PlayerMovement` — characterId, chapterId, x, y, z, rotationY, action, pressed, tick |
-| `world` | `WorldState` — chapterId, the roster of characters in that chapter, tick |
+| `world` | `WorldState` — chapterId, the roster of characters in that chapter, tick. A subscriber that passes `?sessionId=` also gets a web-native game's `sendWorld()` payloads here. |
 | `character` | `CharacterDto` — level, xp, xpToNext, current and max hp/mp, attack, defense, speed, magicPower |
 | `scene` | `SceneEvent` — chapterId, eventType, elementId, payload |
 | `time` | `GameTimeDto` — dayNumber, hour, minute |
@@ -67,12 +68,13 @@ The keepalive fires at once on subscribe, so `EventSource.onopen` lands fast. **
 
 ```bash
 make build                 # full source build (rust + godot + backend + frontend)
+make db-env                # once: random Postgres passwords into the git-ignored .env
 docker compose up -d       # bring the whole stack up
 make e2e                   # full Playwright suite against the live stack
 make e2e-native            # same, against the GraalVM native binary
 ```
 
-Open `http://localhost:8080`. The home page shows the games visible to the current Casdoor user (or all games if you're admin). On first run, copy the seed credentials from `docker compose logs casdoor` into a `.env` — see [the build & deploy chapter](../architecture/06-build-and-deploy.md#-casdoor-seed-credentials).
+Open `http://localhost:8080`. The home page shows the games that `game_access` makes visible to the current Casdoor user: games with an `(all, NULL)` row, plus games granted to a role they hold or to their user ID. Admins go through the same filter, so a games admin does not see a gated game unless they hold its grant. On first run, copy the seed credentials from `docker compose logs casdoor` into a `.env` — see [the build & deploy chapter](../architecture/06-build-and-deploy.md#-casdoor-seed-credentials).
 
 ## Your first change
 
@@ -88,7 +90,7 @@ Run the matching tests: `./mvnw test` (BFF), `npx ng test` (Angular host), `carg
 ## Reading list
 
 - [`README.md`](../../../README.md) — installation, build, deploy, troubleshooting.
-- [`CLAUDE.md`](../../../CLAUDE.md) — contributor onboarding for both human and AI pair-programmers.
+- [Full-stack developer guide](fullstack-developer.md) — database to browser in one repository, and the rules that hold it together.
 - [`docs/PLAN-module-federation-and-native.md`](../../PLAN-module-federation-and-native.md) — the eight-section plan that produced the current shape.
 - [`docs/GODOT_DEVELOPER_GUIDE.md`](../../GODOT_DEVELOPER_GUIDE.md) — slug contract, presets, upload flow.
 - [`docs/publishing/architecture/build/architecture.pdf`](../../publishing/architecture/) — full typeset architecture reference (`make docs-pdf`).

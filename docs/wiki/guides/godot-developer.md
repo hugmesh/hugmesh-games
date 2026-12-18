@@ -6,11 +6,11 @@ From `mkdir games/my-game/` to a row on the home page: a step-by-step Godot 4 wa
 
 ## What you'll build
 
-A new Godot 4.6 project under [`games/<game-slug>/`](../../../games/) that opens standalone in the editor. It uses the reusable Rust GDExtension at [`extensions/hugmesh-bridge/`](../../../extensions/hugmesh-bridge/) for HostBridge signals. The HugMesh Export plugin produces a deploy-ready zip with `manifest.json` (schema v2) + `register.sql` + `bundle/`. You ship it through `make build-godot` (committed in-repo) or through `/admin/games` (hot upload).
+A new Godot 4.7 project under [`games/<game-slug>/`](../../../games/) that opens standalone in the editor. It uses the reusable Rust GDExtension at [`extensions/hugmesh-bridge/`](../../../extensions/hugmesh-bridge/) for HostBridge signals. The HugMesh Export plugin produces a deploy-ready zip with `manifest.json` (schema v2) + `register.sql` + `bundle/`. You ship it through `make build-godot` (committed in-repo) or through `/admin/games` (hot upload).
 
 ## Prerequisites
 
-- Godot 4.6 in `PATH` as `godot`.
+- Godot 4.7 in `PATH` as `godot`.
 - Rust stable (`cargo --version`).
 - Optional: Emscripten + rustup `wasm32-unknown-emscripten` for the Rust GDExtension WASM target. The dockerised builder at [`tools/build-rust-wasm/Dockerfile`](../../../tools/build-rust-wasm/Dockerfile) does this without touching the host.
 
@@ -50,7 +50,7 @@ The reusable GDExtension exposes a `HostBridge` node with typed signals. Every p
 | `audio_egress(payload)` | Audio cue outgoing |
 | `console_egress(payload)` | Forward WASM console line to BFF (`report_error(level, message, source, line)` raises it) |
 | `view_egress(payload)` | Camera sample for admin observation (`report_view(slot, x, y, z, yaw, pitch, fov)`, about 10 Hz) |
-| `api_request_egress(payload)`, `api_response_received(payload)` | API calls through the host; use the addon's `BridgeApiClient` instead of touching these |
+| `api_request_egress(payload)`, `api_response_received(payload)` | API calls through the host; use `BridgeApiClient` (a class the GDExtension registers) instead of touching these |
 
 Add a HostBridge node to the scene tree, then connect signals from your gameplay scripts. [`games/three-wizards-in-a-trenchcoat/scripts/player_controller.gd`](../../../games/three-wizards-in-a-trenchcoat/scripts/player_controller.gd) is a reference subscriber (it connects `movement_received`).
 
@@ -70,8 +70,8 @@ Save the `.cfg`; do not export from the editor. The Makefile drives the headless
 ## Step 5a — Commit and ship
 
 1. Add `games/<dir>/` to `GAME_PROJECTS` in the root [`Makefile`](../../../Makefile).
-2. Define `PRESETS_<dir>` with the preset names. Add the game's slug to `GAME_SLUGS` (so `make seed-roles` creates its `play-<slug>` role). Add a `<dir>) presets="…";;` arm to the `case` in the `build-godot` target; `build-godot` reads that `case`, not `PRESETS_<dir>`.
-3. Write a Liquibase changeset for `games`, `chapters`, `federation_modules`, `game_access` (use [`017-snapdragon-catalog.xml`](../../../backend/src/main/resources/db/changelog/017-snapdragon-catalog.xml) as the template; [`053-chess-godot-federation.xml`](../../../backend/src/main/resources/db/changelog/053-chess-godot-federation.xml) is a newer example that also adds the `game_access` row).
+2. Add a `<dir>) presets="…";;` arm to the `case` in **both** the `build-godot` and `patch-godot` targets; those recipes hard-code their preset lists. The other games also define `PRESETS_<dir>`, but nothing reads those variables. Add the game's slug to `GAME_SLUGS` if `make seed-roles` should create its `play-<slug>` role.
+3. Write a Liquibase changeset for `games`, `chapters`, `federation_modules`, `game_access` (use [`053-chess-godot-federation.xml`](../../../backend/src/main/resources/db/changelog/053-chess-godot-federation.xml) as the template).
 4. Commit the project, the exported bundle under `backend/src/main/resources/assets/levels/<slug>/` (git tracks those files), and the changeset. CI builds the images from the tree (`.gitlab-ci.yml`, `build` stage); it does not run `make build`.
 
 ## Step 5b — Upload through admin
@@ -92,7 +92,7 @@ See [howto/upload-and-rollback-game.md](../howto/upload-and-rollback-game.md).
 
 ## Common mistakes
 
-- **Slugs differ across the four contract points** → iframe 404s or the wrong scene loads. The four places: `games.slug` DB column, `export_presets.cfg` export_path directory, Makefile `PRESETS_<dir>` entry (and its `build-godot` case arm), `chapters.asset_url` DB column.
+- **Slugs differ across the four contract points** → iframe 404s or the wrong scene loads. The four places: `games.slug` DB column, `export_presets.cfg` export_path directory, the preset name in the Makefile's `build-godot` / `patch-godot` case arms (lower-cased, it is the output directory), `chapters.asset_url` DB column.
 - **`exclude_filter` in export_presets contains `*.gdextension`** → the bundle ships without the Rust binary and `HostBridge` is undefined at runtime. Symptom: `ERROR: Cannot get class 'HostBridge'`.
 - **A file the runtime reads as raw bytes has no `.import` sidecar** (a `.vrm` parsed by godot-vrm, a JSON catalogue) → `export_filter="all_resources"` leaves it out and the export still exits 0. Name it in the preset's `include_filter` AND list it in `games/<slug>/export_required.txt`: the game's `tests/run_tests.gd` then checks the filters cover it with the engine's own matching, and `make build-godot` runs `scripts/verify-godot-pck.mjs` on the produced `index.pck` and fails if it is missing or drifted. character-forge lost all 11 `.vrm` this way (hugmesh-character-forge-bff-api#3).
 - **`--script res://tests/run_tests.gd` on a fresh checkout parses with "Identifier 'X' not declared" for every `class_name`** → the global class cache (`.godot/global_script_class_cache.cfg`) is written only by an import pass. `make test-godot` runs `godot --headless --path games/<slug> --import` first; do the same before an ad-hoc run. A green run on a warm checkout says nothing about a cold one.
@@ -110,4 +110,14 @@ Symptoms and causes, most likely first:
 4. **403 from `/api/controls/{id}`** — the JWT subject is not the controller-role holder for the session. The player must claim control with `POST /api/sessions/control`.
 5. **`shimInstalled: false` in iframe** — the `hugmesh-shim.js` script tag used an absolute path (`/hugmesh-shim.js`). It now uses the relative `../hugmesh-shim.js`, which resolves under both the host proxy AND direct wasm-fragment access.
 
-See [CLAUDE.md](../../../CLAUDE.md) for the full failure-mode catalog.
+Two more causes have their own runbook entries: an empty world with no scene elements ([Runbook 8](maintainer-runbook.md#runbook-8--empty-world-no-scene-elements-spawn)) and a 403 that persists after a BFF restart ([Runbook 9](maintainer-runbook.md#runbook-9--403-on-apicontrolsid-after-a-bff-restart)).
+
+## Building the bridge against Godot 4.7
+
+The project targets Godot 4.7.x (pinned at 4.7.2-stable in the Makefile and the rpg/vn builder images). A bridge built against one Godot minor version does not load in another, so rebuild it whenever you change the Godot binary you export with.
+
+- **Native** builds use `--features api-custom` with `GODOT4_BIN` pointing at your Godot binary.
+- **WASM** builds use `--features api-custom-json` with `GODOT4_GDEXTENSION_JSON` pointing at an `extension_api.json` dumped by that same binary (`godot --headless --dump-extension-api`). `make build-rust-wasm` does the dump for you.
+- Keep `Cargo.lock` on the pinned gdext revision. Newer gdext master fails the wasm32 `RustVariant` size assertion on 4.7.
+
+**Gentoo's Godot build.** If your Godot version string carries a `.gentoo.<sha>` suffix, `make build-godot` logs errors such as `Attempt to get non-existent interface function: 'get_godot_version'` and `Error loading extension: 'res://hugmesh_bridge.gdextension'`. Gentoo's patches remove the deprecated v1 GDExtension functions that gdext still calls. The export carries on and the bundles are still written (check the `index.html` modification time), and the WASM bundle works in the browser, because it runs under the standard `web_release.zip` template. Only the editor's native bridge is broken, so in-editor play cannot load it. For full editor support, download a stock 4.7.x binary from godotengine.org and set `GODOT=path/to/godot4` before `make build-rust`.

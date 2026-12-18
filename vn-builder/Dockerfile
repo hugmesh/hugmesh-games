@@ -16,7 +16,7 @@ RUN ./mvnw -q package -DskipTests
 # from the in-cluster artifact mirror instead of github.com. The default below keeps
 # dev/CI builds working off the public GitHub releases.
 FROM eclipse-temurin:25-jdk AS godot
-ARG GODOT_VERSION=4.6-stable
+ARG GODOT_VERSION=4.7.2-stable
 ARG GODOT_RELEASE_BASE_URL=https://github.com/godotengine/godot/releases/download
 RUN set -eux; \
     apt-get update; \
@@ -57,5 +57,5 @@ COPY --from=godot /root/.local/share/godot /root/.local/share/godot
 # config-only flip later, no image rebuild. APP_BUILD_BRIDGE_DIR (the compiled
 # hugmesh_bridge binaries) is likewise supplied by the deployment; it defaults unset.
 ENV APP_BUILD_GODOT_BIN=/opt/godot/godot
-COPY --from=build /app/target/hugmesh-vn-builder-0.1.0-SNAPSHOT.jar app.jar
+COPY --from=build /app/target/hugmesh-vn-builder.jar app.jar
 ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -42,7 +42,7 @@ In [`frontend/src/app/app.routes.ts`](../../../frontend/src/app/app.routes.ts):
 { path: 'admin/foo', loadComponent: () => loadRemote('admin', './FooShell', 'FooRemoteComponent'), canActivate: [authGuard], title: 'Foo — HugMesh Games' },
 ```
 
-`authGuard` only checks that the user is signed in. There is no admin route guard. The BFF enforces `ROLE_ADMIN` on the endpoints your view calls, so put `@PreAuthorize("hasRole('ADMIN')")` on every new one.
+`authGuard` only checks that the user is signed in. There is no admin route guard. The BFF enforces `ROLE_GAMES_ADMIN` on the endpoints your view calls: everything under `/api/admin/**` already needs it (`SecurityConfig`), and the admin controllers repeat it as `@PreAuthorize("hasRole('GAMES_ADMIN')")`. Do the same on every new endpoint. `hasRole('ADMIN')` is wrong here: on a mesh, `ROLE_ADMIN` is the platform admin (see [05 — Who is a games admin](../architecture/05-api-reference.md#who-is-a-games-admin)).
 
 Add a `FEDERATED_ROUTE_LABELS` entry in `frontend/src/app/app.component.ts`. Order matters, longest prefix first, so `/admin/foo` goes before `/admin`.
 

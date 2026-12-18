@@ -6,9 +6,11 @@ What `ROLE_MOD` lets you do, where the per-game scope check lives, and how to ke
 
 ## Who this is for
 
-You hold the Casdoor role `mod` (the BFF sees it as `ROLE_MOD`) AND have at least one row in [`mod_game_scopes`](../architecture/04-data-model.md#multiplayer-session-schema). You are NOT an admin. You cannot grant roles, upload games, or restart services. You CAN list open sessions, kick disruptive players, stop sessions in any game in your scope, and read a player's session-participation log for the games you moderate.
+You hold the moderator role AND have at least one row in [`mod_game_scopes`](../architecture/04-data-model.md#multiplayer-session-schema). You are NOT an admin. You cannot grant roles, upload games, or restart services. You CAN list open sessions, kick disruptive players, stop sessions in any game in your scope, and read a player's session-participation log for the games you moderate.
 
-To moderate a game outside your scope, ask an `ROLE_ADMIN` holder for a scope row (`POST /api/admin/role-grants/grant-mod`). A publisher of that game can also grant it (`POST /api/publisher/grant-mod`). Both are API calls; no admin page exists for them. See [grant-mod-or-publisher](../howto/grant-mod-or-publisher.md). The BFF checks scope before any state change. The frontend hides what you cannot use, but the server decides.
+On the compose stack the moderator role is the Casdoor role `mod` (the BFF sees it as `ROLE_MOD`). On a mesh token it is `games_mod`, which the BFF maps to `ROLE_GAMES_MOD` and `ROLE_MOD`; a bare mesh `mod` is a platform moderator and counts for nothing here.
+
+To moderate a game outside your scope, ask a games admin for a scope row (`POST /api/admin/role-grants/grant-mod`). A publisher of that game can also grant it (`POST /api/publisher/grant-mod`). Both are API calls; no admin page exists for them. See [grant-mod-or-publisher](../howto/grant-mod-or-publisher.md). The BFF checks scope before any state change. The frontend hides what you cannot use, but the server decides.
 
 ## What you can see
 
@@ -21,11 +23,11 @@ To moderate a game outside your scope, ask an `ROLE_ADMIN` holder for a scope ro
 
 The console has no player-view stream and no session-log tab. The per-player view stream is admin-only (`/admin/sessions`). To look up a player's history, call `GET /api/session-logs/scoped/{casdoorId}` (see below).
 
-The admin dashboard at `/admin` is for `ROLE_ADMIN` only. Your token will not open it.
+The admin dashboard at `/admin` is for games admins (`ROLE_GAMES_ADMIN`) only. Your token will not open it.
 
 ## What you can do
 
-- **Kick a player from a session you moderate.** `POST /api/mod/sessions/{id}/kick` with `{targetCasdoorId, reason}`. The BFF checks that the session's `game_slug` is in your `mod_game_scopes`, stamps `left_at` on the member row, closes the session if no one is left, and writes an `admin_actions` row. Kicked players see a toast and return to `/`. (See [kick-or-ban](../howto/kick-or-ban.md) for the admin-level kick.)
+- **Kick a player from a session you moderate.** `POST /api/mod/sessions/{id}/kick` with `{targetCasdoorId, reason}`. The BFF checks that the session's `game_slug` is in your `mod_game_scopes`, stamps `left_at` on the member row, closes the session if no one is left, and writes an `admin_actions` row. The kicked player's tab gets no event, so their game window stays open; it is the admin-level kick that closes it (see [kick-or-ban](../howto/kick-or-ban.md)).
 - **Stop a session.** `POST /api/mod/sessions/{id}/stop` with an optional `{reason}`. Same scope check; audited in `admin_actions`. (`DELETE /api/sessions/{id}` is for the session creator only.)
 - **Inspect session logs.** `GET /api/session-logs/scoped/{casdoorId}` returns participation history for the games in your scope. The unscoped admin variant (`/api/session-logs/admin/{casdoorId}`) returns 403.
 
@@ -43,7 +45,7 @@ The admin dashboard at `/admin` is for `ROLE_ADMIN` only. Your token will not op
 ## Day-1 playbook
 
 1. Log in. Confirm the `/mod` link appears in the host header.
-2. Open `/mod`. The dashboard lists every active session in your scope. If it is empty, no one is playing your games right now.
+2. Open `/mod`. *Open sessions* comes from the player-facing `GET /api/sessions`. It is not filtered to your games, and like a player you do not see private sessions, or friends-only sessions whose creator is not your friend. *Kick* and *Stop session* answer 403 for a game outside your scope.
 3. Find the session in the *Open sessions* table. Each member has a *Kick* button; the row has *Stop session*.
 4. If a player misbehaves, press *Kick* beside their `casdoorId` and confirm the prompt. The kick happens on the server and is recorded in `admin_actions`.
 5. After the incident, call `GET /api/session-logs/scoped/{casdoorId}`. No console tab does this. It returns up to `limit` rows (default 100) of that player's participation in the games you moderate. Use it to decide whether to escalate to a ban. Only an admin can ban: `POST /api/admin/actions/ban/{casdoorId}` (no admin page exists for it).
@@ -55,7 +57,7 @@ The admin dashboard at `/admin` is for `ROLE_ADMIN` only. Your token will not op
 | `/mod` shows "You need the mod or admin role to use this console." | The token lacks the `mod` role | Ask an admin to assign the Casdoor role, then sign in again |
 | `/mod` says you hold the `mod` role but no per-game scope is assigned | No `mod_game_scopes` row | Ask an admin (`POST /api/admin/role-grants/grant-mod`) or a publisher of the game (`POST /api/publisher/grant-mod`) |
 | `Kick` returns 403 | Session game is outside your scope | Same — ask for scope, OR escalate to an admin who already has it |
-| Mod console is missing the kicked player | The session log writer is asynchronous; refresh after a few seconds | Hit reload — `session_members.left_at` is what populates the log |
+| A kicked player is gone from *Open sessions* | Expected: the table lists only members whose `session_members.left_at` is null, and the console reloads it after a kick | Nothing to fix. For the player's history, call `GET /api/session-logs/scoped/{casdoorId}` |
 
 ## Where to look next
 

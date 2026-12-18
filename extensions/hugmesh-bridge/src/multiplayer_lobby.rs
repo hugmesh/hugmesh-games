@@ -27,6 +27,7 @@ use godot::classes::{
     CapsuleMesh, CapsuleShape3D, CharacterBody3D, CollisionShape3D, CylinderMesh, INode,
     MeshInstance3D, Node, Node3D, StandardMaterial3D,
 };
+use godot::classes::object::ConnectFlags;
 use godot::prelude::*;
 
 use crate::bridge_api_client::BridgeApiClient;
@@ -85,18 +86,22 @@ impl INode for HugMeshMultiplayerLobby {
 
         let self_gd = self.to_gd();
         let mut hb_node = host_bridge.upcast::<Node>();
-        hb_node.connect(
-            "slot_registered",
-            &Callable::from_object_method(&self_gd, "_on_slot_registered"),
-        );
-        hb_node.connect(
-            "slot_released",
-            &Callable::from_object_method(&self_gd, "_on_slot_released"),
-        );
-        hb_node.connect(
-            "movement_received",
-            &Callable::from_object_method(&self_gd, "_on_movement_received"),
-        );
+        // DEFERRED: HostBridge emits these signals from inside its own `&mut self` methods
+        // (register_player_slot, dispatch_event), and this lobby registers remote seats from inside
+        // its own `&mut self` handler (_on_session_loaded). A synchronous delivery would re-enter a
+        // node that is still borrowed and gdext aborts ("bind_mut() failed, already bound"),
+        // killing the whole game. Deferred, each handler runs after the emitting call has returned.
+        for (signal, method) in [
+            ("slot_registered", "_on_slot_registered"),
+            ("slot_released", "_on_slot_released"),
+            ("movement_received", "_on_movement_received"),
+        ] {
+            hb_node.connect_flags(
+                signal,
+                &Callable::from_object_method(&self_gd, method),
+                ConnectFlags::DEFERRED,
+            );
+        }
 
         if godot::classes::Os::singleton().has_feature("web") {
             self.fetch_session_members();

@@ -250,10 +250,47 @@ test:rust-cores:
       rust:1-slim
       sh -c 'set -e; for d in extensions/hugmesh-*/; do case "$d" in */hugmesh-bridge/) continue;; esac; echo "→ cargo test in $d"; ( cd "$d" && cargo test --offline --quiet ); done'
 
+# No credential literal / literal default in the compose files the prod and
+# staging overlays extend (ClickHouse, MinIO, replicator, ... —
+# hugmesh-games#57). Plain bash on the runner, no container: the guard reads
+# four YAML files; the profile check also runs `docker compose config`
+# (interpolation only, no daemon) when the runner has compose. Its self-test runs first so a guard that can no longer
+# fail is itself red. Same rules as .test:base so it gates build:image on
+# every pipeline that builds; it does not extend .test:base because it needs
+# none of that job's docker-executor checks.
+test:compose-credentials:
+  stage: test
+  tags: [hugmesh-x86, privileged]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+  script:
+    - bash scripts/test-check-compose-credential-defaults.sh
+    - bash scripts/check-compose-credential-defaults.sh
+    # The dast/load jobs source tests/pentest/env/compose.env and run docker
+    # compose directly (no make gate): every `${VAR:?}` in its compose files
+    # must be resolved by that profile, or spin-up and teardown both die.
+    - bash scripts/test-compose-env-interpolation.sh
+
+# run-sca.sh's NVD API key handling against a FAKE Dependency-Check and FAKE keys:
+# the key rides a 0600 --propertyfile (never argv), an empty/missing/malformed key
+# is refused before Dependency-Check runs, exit 13 names the NVD cause, and the
+# key's 5+5-character echo never reaches dependency-check.log. Plain bash.
+test:sca-nvd-key:
+  stage: test
+  tags: [hugmesh-x86, privileged]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+  script:
+    - bash tests/pentest/test-run-sca-nvd-key.sh
+
 build:image:
   stage: build
   # Gate: never build or push an image from a tree whose unit suites are red.
-  needs: [test:backend, test:frontend, test:games-js, test:rust-cores]
+  needs: [test:backend, test:frontend, test:games-js, test:rust-cores, test:compose-credentials]
   tags: [hugmesh-x86, privileged]
   parallel:
     matrix:
@@ -266,11 +303,14 @@ build:image:
       # mirror. GODOT_MIRROR is empty for the other 3 components, which don't
       # declare that build ARG at all (an unset/empty --build-arg for an ARG a
       # Dockerfile never references is a silent no-op, not an error).
-      - { COMPONENT: backend,       CONTEXT: backend,       DOCKERFILE: backend/Dockerfile,       GODOT_MIRROR: "" }
-      - { COMPONENT: frontend,      CONTEXT: frontend,      DOCKERFILE: frontend/Dockerfile,      GODOT_MIRROR: "" }
-      - { COMPONENT: rpg-builder,   CONTEXT: rpg-builder,   DOCKERFILE: rpg-builder/Dockerfile,   GODOT_MIRROR: "${GODOT_MIRROR_BASE_URL}" }
-      - { COMPONENT: vn-builder,    CONTEXT: vn-builder,    DOCKERFILE: vn-builder/Dockerfile,    GODOT_MIRROR: "${GODOT_MIRROR_BASE_URL}" }
-      - { COMPONENT: wasm-fragment, CONTEXT: ".",           DOCKERFILE: wasm-fragment/Dockerfile, GODOT_MIRROR: "" }
+      - { COMPONENT: backend,       CONTEXT: backend,       DOCKERFILE: backend/Dockerfile,       GODOT_MIRROR: "", NATIVE_OPTS: "" }
+      - { COMPONENT: frontend,      CONTEXT: frontend,      DOCKERFILE: frontend/Dockerfile,      GODOT_MIRROR: "", NATIVE_OPTS: "" }
+      - { COMPONENT: rpg-builder,   CONTEXT: rpg-builder,   DOCKERFILE: rpg-builder/Dockerfile,   GODOT_MIRROR: "${GODOT_MIRROR_BASE_URL}", NATIVE_OPTS: "" }
+      - { COMPONENT: vn-builder,    CONTEXT: vn-builder,    DOCKERFILE: vn-builder/Dockerfile,    GODOT_MIRROR: "${GODOT_MIRROR_BASE_URL}", NATIVE_OPTS: "" }
+      - { COMPONENT: wasm-fragment, CONTEXT: ".",           DOCKERFILE: wasm-fragment/Dockerfile, GODOT_MIRROR: "", NATIVE_OPTS: "" }
+      # GraalVM native build of the backend, an extra artifact next to `backend`
+      # (deployments still run the JVM image). 7g heap peaked at ~9.2 GB RSS.
+      - { COMPONENT: backend-native, CONTEXT: backend,     DOCKERFILE: backend/Dockerfile.native, GODOT_MIRROR: "", NATIVE_OPTS: "-J-Xmx7g" }
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_COMMIT_TAG'
@@ -284,13 +324,16 @@ build:image:
     # — the SAME convention hugmesh-generator's `deliver:isos` job uses. NOTE:
     # do NOT include the Godot version segment here — the Dockerfiles' godot
     # stage appends "/${GODOT_VERSION}" themselves (base="${GODOT_RELEASE_BASE_URL}/${GODOT_VERSION}"),
-    # so a trailing "/4.6-stable" here would double up and 404 every fetch. Until
+    # so a trailing "/4.7.2-stable" here would double up and 404 every fetch. Until
     # it's set, GODOT_MIRROR is empty and the Dockerfile ARG default (public
     # GitHub releases) applies, i.e. today's (non-air-gapped) behavior is unchanged.
     - |
       EXTRA_ARGS=()
       if [ -n "${GODOT_MIRROR}" ]; then
         EXTRA_ARGS+=(--build-arg "GODOT_RELEASE_BASE_URL=${GODOT_MIRROR}")
+      fi
+      if [ -n "${NATIVE_OPTS}" ]; then
+        EXTRA_ARGS+=(--build-arg "NATIVE_IMAGE_OPTIONS=${NATIVE_OPTS}")
       fi
     - docker build --pull -f "$DOCKERFILE" "${EXTRA_ARGS[@]}" -t "$CI_REGISTRY_IMAGE/$COMPONENT:$TAG" -t "$CI_REGISTRY_IMAGE/$COMPONENT:$CI_COMMIT_REF_SLUG" "$CONTEXT"
     - docker push "$CI_REGISTRY_IMAGE/$COMPONENT:$TAG"
@@ -303,8 +346,14 @@ build:image:
 # the Angular host + remotes (npm)). Fails the build on a CVSS >= 7 finding.
 #
 # The NVD feed is cached in a persistent per-project cache so re-runs don't
-# re-download it. NVD_API_KEY (optional, masked CI variable) speeds the sync. No
-# secrets in this file — the wrapper reads NVD_API_KEY from the environment.
+# re-download it. NVD_API_KEY (masked + protected CI variable) is REQUIRED in
+# practice: without it NVD throttles the feed download and Dependency-Check dies
+# with exit 13, and a new key works only after its activation link in NVD's email
+# is clicked (https://hugmesh.net/operations/nvd-api-key — hugmesh-generator
+# docs/NVD-API-KEY.md). The wrapper refuses an unset, empty or malformed value up
+# front and hands the key to Dependency-Check in a private --propertyfile, never
+# on argv. No secrets in this file — the wrapper reads NVD_API_KEY from the
+# environment.
 # ─────────────────────────────────────────────────────────────────────────────
 sca:dependency-check:
   stage: sca
