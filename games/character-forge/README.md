@@ -105,6 +105,15 @@ the committed bytes and a test fails if one stops matching.
 In: `setConfig(json)`, `setExpression(label)`, `setOpenness(0..1)`,
 `randomize(seed)`, `snapshot(w,h) → base64 PNG`, `setUiVisible(bool)`,
 `listPacks() → JSON`, `setPack(key)`, `importModel(base64, fileName)`.
+`setExpressionPose(json)` poses the face from ad-hoc numbers (keys and ranges:
+`POSE_RANGES` in `character_assembler.gd`), `setView("body" | "face")` frames the
+preview, and `requestSticker(json {id, expression | pose, framing, size})` renders
+a transparent PNG without disturbing the stage, answered on
+`onSticker(json {id, png})`.
+
+**A return value never reaches JavaScript.** Godot discards what a
+`JavaScriptBridge.create_callback` function returns, so a host reads
+`snapshot()` from `lastSnapshot` and `listPacks()` from `lastPacks`.
 
 Out (assigned by the host): `onConfigChanged(json)`, `onPackChanged(json)`,
 `onImportResult(json)` — mirrored on `lastConfig` / `lastPack` / `lastImport`

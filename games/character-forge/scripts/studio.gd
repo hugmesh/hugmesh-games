@@ -11,9 +11,13 @@ extends Node3D
 # via CharForge.setUiVisible(false)).
 
 const ORBIT_SENSITIVITY := 0.42
-const ZOOM_STEP := 0.18
-const MIN_DISTANCE := 1.4
-const MAX_DISTANCE := 6.0
+const ZOOM_STEP := 0.08
+## Zoom multiplies the distance the current view asks for.
+const MIN_ZOOM := 0.6
+const MAX_ZOOM := 2.0
+## Camera framings a host can ask for: the whole figure, or the face.
+const VIEWS := ["body", "face"]
+const STICKER_FRAMINGS := ["face", "bust", "body"]
 const SNAP_SIZE := 1024
 
 # Built-in UI cycle lists per part slot (VN partId vocabulary; the assembler
@@ -47,6 +51,9 @@ const UI_PART_CHOICES := {
 }
 
 var assembler: CharacterAssembler = null
+## Ambient light: the stage default, and the level for a model that wears MToon.
+const STAGE_AMBIENT := 0.7
+const MTOON_AMBIENT := 0.12
 ## Mounts vendored-pack meshes (and BYO imports) onto the assembler rig.
 var mount: CharForgeMount = null
 
@@ -55,7 +62,11 @@ var _bridge: Node = null
 var _pack_key := ""
 var _auto_rotate := true
 var _orbiting := false
-var _cam_distance := 2.9
+var _zoom := 1.0
+var _view := "body"
+## Sticker requests waiting their turn; each needs a few rendered frames.
+var _sticker_queue: Array = []
+var _sticker_busy := false
 var _snap_viewport: SubViewport = null
 var _snap_camera: Camera3D = null
 
@@ -95,12 +106,34 @@ func _ready() -> void:
 		_bridge.pack_received.connect(_on_bridge_pack)
 		_bridge.import_received.connect(_on_bridge_import)
 		_bridge.snapshot_provider = _snapshot
+		_bridge.pose_received.connect(_on_bridge_pose)
+		_bridge.view_received.connect(set_view)
+		_bridge.sticker_requested.connect(request_sticker)
+
+
+## MToon brings its own base light, so the stage's ambient would count twice and
+## bleach the model. Everything else wants the full ambient.
+func _match_ambient_to_model() -> void:
+	var stage := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if stage == null or stage.environment == null:
+		return
+	var wanted := MTOON_AMBIENT if mount != null and mount.wears_mtoon else STAGE_AMBIENT
+	if not is_equal_approx(stage.environment.ambient_light_energy, wanted):
+		stage.environment.ambient_light_energy = wanted
 
 
 func _process(delta: float) -> void:
-	if _auto_rotate and not _orbiting:
-		_turntable.rotation.y = wrapf(_turntable.rotation.y + delta * 0.45, -TAU, TAU)
-	if _snap_camera != null:
+	_match_ambient_to_model()
+	if _view == "face":
+		# Hold still, facing the viewer: a face cannot be edited while it turns.
+		_turntable.rotation.y = lerp_angle(_turntable.rotation.y, 0.0, minf(delta * 8.0, 1.0))
+	elif _auto_rotate and not _orbiting:
+		_turntable.rotation.y = wrapf(_turntable.rotation.y + delta * 0.45, -PI, PI)
+	var frame := _framing(_view)
+	var ease_by := minf(delta * 8.0, 1.0)
+	_gimbal.position.y = lerpf(_gimbal.position.y, frame.y, ease_by)
+	_camera.position.z = lerpf(_camera.position.z, frame.distance * _zoom, ease_by)
+	if _snap_camera != null and not _sticker_busy:
 		_snap_camera.global_transform = _camera.global_transform
 		_snap_camera.fov = _camera.fov
 
@@ -113,12 +146,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_orbiting = mb.pressed
 			MOUSE_BUTTON_WHEEL_UP:
 				if mb.pressed:
-					_cam_distance = clampf(_cam_distance - ZOOM_STEP, MIN_DISTANCE, MAX_DISTANCE)
-					_camera.position.z = _cam_distance
+					_zoom = clampf(_zoom - ZOOM_STEP, MIN_ZOOM, MAX_ZOOM)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if mb.pressed:
-					_cam_distance = clampf(_cam_distance + ZOOM_STEP, MIN_DISTANCE, MAX_DISTANCE)
-					_camera.position.z = _cam_distance
+					_zoom = clampf(_zoom + ZOOM_STEP, MIN_ZOOM, MAX_ZOOM)
 	elif event is InputEventMouseMotion and _orbiting:
 		var mm := event as InputEventMouseMotion
 		_gimbal.rotation_degrees.y -= mm.relative.x * ORBIT_SENSITIVITY
@@ -134,9 +165,115 @@ func _setup_stage() -> void:
 	$KeyLight.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
 	$FillLight.position = Vector3(-1.8, 1.4, 2.2)
 	$RimLight.position = Vector3(0.6, 2.0, -2.4)
-	_gimbal.position = Vector3(0, 0.95, 0)
-	_camera.position = Vector3(0, 0, _cam_distance)
+	var frame := _framing("body")
+	_gimbal.position = Vector3(0, frame.y, 0)
+	_camera.position = Vector3(0, 0, frame.distance)
 	_pitch.rotation_degrees.x = -6.0
+
+
+## Where the camera looks, and from how far, so that a view fills the frame at
+## any height, head size and leg length: {y, distance}, in stage units.
+func _framing(kind: String) -> Dictionary:
+	var top := 1.6
+	var head_y := 1.4
+	var head_size := 0.34
+	var head: Node3D = assembler.rig_ref("head") if assembler != null else null
+	if head != null and head.is_inside_tree():
+		var xf := _char_root.global_transform.affine_inverse() * head.global_transform
+		var s := xf.basis.get_scale().y
+		head_y = (xf * Vector3(0, 0.09, 0)).y
+		head_size = 0.34 * s
+		top = head_y + head_size * 1.25
+	var half_fov := tan(deg_to_rad(_camera.fov) * 0.5)
+	var center := top * 0.5
+	var span := top * 1.12
+	match kind:
+		"face":
+			center = head_y + head_size * 0.18
+			span = head_size * 2.1
+		"bust":
+			center = head_y - head_size * 0.12
+			span = head_size * 2.7
+	return {"y": center, "distance": span * 0.5 / half_fov}
+
+
+## Switches the camera framing ("body" or "face"); anything else is ignored.
+func set_view(view: String) -> void:
+	if view not in VIEWS or view == _view:
+		return
+	_view = view
+	_zoom = 1.0
+	if view == "face":
+		_gimbal.rotation_degrees.y = 14.0
+		_pitch.rotation_degrees.x = -2.0
+	else:
+		_gimbal.rotation_degrees.y = 0.0
+		_pitch.rotation_degrees.x = -6.0
+
+
+# =============================================================================
+# Stickers
+# =============================================================================
+
+## Queues a sticker: the character with `pose` (a canonical label, or a pose
+## dictionary) framed as asked, on a transparent background. The answer goes
+## out through the bridge as {id, png}, because it needs frames to render.
+func request_sticker(json: String) -> void:
+	var req: Variant = JSON.parse_string(json)
+	if not (req is Dictionary) or not (req.get("id") is String):
+		return
+	_sticker_queue.append(req)
+	if not _sticker_busy:
+		_run_stickers()
+
+
+func _run_stickers() -> void:
+	_sticker_busy = true
+	var was := assembler.expression
+	var was_pose := assembler.expression_pose.duplicate()
+	var was_open := assembler.openness
+	assembler.set_openness(0.0)
+	_set_stage_visible(false)
+	while not _sticker_queue.is_empty():
+		var req: Dictionary = _sticker_queue.pop_front()
+		if req.get("pose") is Dictionary:
+			assembler.set_expression_pose(req.pose)
+		else:
+			assembler.set_expression(String(req.get("expression", "neutral")))
+		var framing := String(req.get("framing", "bust"))
+		_aim_sticker_camera(framing if framing in STICKER_FRAMINGS else "bust")
+		# One frame to pose and submit, one more so the texture read is that frame.
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var size := clampi(int(req.get("size", 512)), 64, SNAP_SIZE)
+		if _bridge != null:
+			_bridge.emit_sticker(JSON.stringify({"id": req.id, "png": _snapshot(size, size)}))
+	_set_stage_visible(true)
+	assembler.set_openness(was_open)
+	if was == CharacterAssembler.CUSTOM_EXPRESSION:
+		assembler.set_expression_pose(was_pose)
+	else:
+		assembler.set_expression(was)
+	_sticker_busy = false
+
+
+## Everything on the turntable that is not the character.
+func _set_stage_visible(on: bool) -> void:
+	for child in _turntable.get_children():
+		if child is Node3D and child != _char_root:
+			(child as Node3D).visible = on
+
+
+## A three-quarter front view measured from the CHARACTER, so a sticker comes
+## out the same whichever way the turntable happens to face.
+func _aim_sticker_camera(framing: String) -> void:
+	var frame := _framing(framing)
+	var look := Basis(Vector3.UP, deg_to_rad(16.0)) * Basis(Vector3.RIGHT, deg_to_rad(-3.0))
+	var local := Transform3D(look, Vector3(0, frame.y, 0) + look * Vector3(0, 0, frame.distance))
+	_snap_camera.fov = _camera.fov
+	_snap_camera.global_transform = _char_root.global_transform * local
 
 
 func _setup_snapshot_viewport() -> void:
@@ -178,6 +315,12 @@ func _on_bridge_config(json: String) -> void:
 
 func _on_bridge_expression(label: String) -> void:
 	assembler.set_expression(label)
+
+
+func _on_bridge_pose(json: String) -> void:
+	var parsed: Variant = JSON.parse_string(json)
+	if parsed is Dictionary:
+		assembler.set_expression_pose(parsed)
 
 
 func _on_bridge_openness(value: float) -> void:
