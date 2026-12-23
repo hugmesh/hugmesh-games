@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const vn = 'vn-builder/src/main/resources/godot-template';
 const scripts = [
-  'char3d_config', 'char_randomizer', 'character_assembler', 'color_blocking', 'face_map',
+  'char3d_config', 'char_randomizer', 'character_assembler', 'character_life', 'color_blocking', 'face_map',
   'glb_loader', 'house_materials', 'lip_sync', 'mesh_loft', 'pack_library', 'palette',
   'part_registry', 'proportions',
 ];

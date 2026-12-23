@@ -51,11 +51,19 @@ const UI_PART_CHOICES := {
 }
 
 var assembler: CharacterAssembler = null
-## Ambient light: the stage default, and the level for a model that wears MToon.
-const STAGE_AMBIENT := 0.7
-const MTOON_AMBIENT := 0.12
+## {ambient, key, fill}: for our own characters, whose toon shading adds the lights
+## up and turned pale fur white; for other models; and for one that wears MToon,
+## which brings its own base light.
+const HOUSE_LIGHT := [0.62, 0.55, 0.14]
+const MODEL_LIGHT := [0.7, 1.0, 0.55]
+const MTOON_LIGHT := [0.12, 1.0, 0.55]
 ## Mounts vendored-pack meshes (and BYO imports) onto the assembler rig.
 var mount: CharForgeMount = null
+
+## Makes the character move, and gives it what it holds.
+var life: CharForgeLife = null
+## What the host asked for; a sticker holds the character still for a moment.
+var _moving := not CharForgeLife.wants_less_motion()
 
 var _bridge: Node = null
 ## Catalogue key currently selected ("" = the purely procedural avatar).
@@ -90,6 +98,9 @@ func _ready() -> void:
 	mount = CharForgeMount.new(assembler)
 	add_child(mount)
 	assembler.mesh_basis_required.connect(_on_mesh_basis_required)
+	life = CharForgeLife.new(assembler)
+	_char_root.add_child(life)
+	mount.mounted.connect(func(_kind: String, _entry: Dictionary, _root: Node3D) -> void: life.refresh())
 	assembler.apply_config(Char3DConfig.defaults())
 
 	_setup_snapshot_viewport()
@@ -109,27 +120,32 @@ func _ready() -> void:
 		_bridge.pose_received.connect(_on_bridge_pose)
 		_bridge.view_received.connect(set_view)
 		_bridge.sticker_requested.connect(request_sticker)
+		_bridge.moving_received.connect(set_moving)
 
 
-## MToon brings its own base light, so the stage's ambient would count twice and
-## bleach the model. Everything else wants the full ambient.
-func _match_ambient_to_model() -> void:
-	var stage := get_node_or_null("WorldEnvironment") as WorldEnvironment
-	if stage == null or stage.environment == null:
-		return
-	var wanted := MTOON_AMBIENT if mount != null and mount.wears_mtoon else STAGE_AMBIENT
-	if not is_equal_approx(stage.environment.ambient_light_energy, wanted):
-		stage.environment.ambient_light_energy = wanted
+func _light_for_character() -> void:
+	var light := HOUSE_LIGHT
+	if mount != null and mount.wears_mtoon:
+		light = MTOON_LIGHT
+	elif assembler.get_node_or_null("PackMesh") != null:
+		light = MODEL_LIGHT
+	$WorldEnvironment.environment.ambient_light_energy = light[0]
+	$KeyLight.light_energy = light[1]
+	$FillLight.light_energy = light[2]
 
 
 func _process(delta: float) -> void:
-	_match_ambient_to_model()
-	if _view == "face":
+	_light_for_character()
+	if _sticker_busy:
+		pass  # held facing the front, so that the light falls the same on every frame
+	elif _view == "face":
 		# Hold still, facing the viewer: a face cannot be edited while it turns.
 		_turntable.rotation.y = lerp_angle(_turntable.rotation.y, 0.0, minf(delta * 8.0, 1.0))
 	elif _auto_rotate and not _orbiting:
 		_turntable.rotation.y = wrapf(_turntable.rotation.y + delta * 0.45, -PI, PI)
 	var frame := _framing(_view)
+	if not _sticker_busy:
+		life.view = frame if _view == "face" else {}
 	var ease_by := minf(delta * 8.0, 1.0)
 	_gimbal.position.y = lerpf(_gimbal.position.y, frame.y, ease_by)
 	_camera.position.z = lerpf(_camera.position.z, frame.distance * _zoom, ease_by)
@@ -179,7 +195,8 @@ func _framing(kind: String) -> Dictionary:
 	var head_size := 0.34
 	var head: Node3D = assembler.rig_ref("head") if assembler != null else null
 	if head != null and head.is_inside_tree():
-		var xf := _char_root.global_transform.affine_inverse() * head.global_transform
+		# As the assembler sees it: the camera must not follow every breath and hop.
+		var xf := assembler.global_transform.affine_inverse() * head.global_transform
 		var s := xf.basis.get_scale().y
 		head_y = (xf * Vector3(0, 0.09, 0)).y
 		head_size = 0.34 * s
@@ -194,7 +211,23 @@ func _framing(kind: String) -> Dictionary:
 		"bust":
 			center = head_y - head_size * 0.12
 			span = head_size * 2.7
-	return {"y": center, "distance": span * 0.5 / half_fov}
+			if assembler.config.get("life", {}).has("holding"):
+				# Down to the hands, or nobody sees what it holds.
+				var low := 0.72 * float(assembler.config.body.height)
+				span = (top - low) * 1.06
+				center = (top + low) * 0.5
+	return {"y": center, "distance": span * 0.5 / half_fov, "span": span}
+
+
+## Let the character move, or hold it at rest.
+func set_moving(on: bool) -> void:
+	_moving = on
+	if _sticker_busy:
+		return
+	if on:
+		life.resume()
+	else:
+		life.rest()
 
 
 ## Switches the camera framing ("body" or "face"); anything else is ignored.
@@ -232,6 +265,8 @@ func _run_stickers() -> void:
 	var was := assembler.expression
 	var was_pose := assembler.expression_pose.duplicate()
 	var was_open := assembler.openness
+	var was_turned := _turntable.rotation.y
+	_turntable.rotation.y = 0.0
 	assembler.set_openness(0.0)
 	_set_stage_visible(false)
 	while not _sticker_queue.is_empty():
@@ -241,22 +276,30 @@ func _run_stickers() -> void:
 		else:
 			assembler.set_expression(String(req.get("expression", "neutral")))
 		var framing := String(req.get("framing", "bust"))
-		_aim_sticker_camera(framing if framing in STICKER_FRAMINGS else "bust")
+		var recording: bool = req.get("at") is float
+		_aim_sticker_camera(framing if framing in STICKER_FRAMINGS else "bust", recording)
+		if recording:
+			life.hold(req.at)  # one frame of a moving sticker
+		else:
+			life.rest()
 		# One frame to pose and submit, one more so the texture read is that frame.
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
-		await get_tree().process_frame
-		await RenderingServer.frame_post_draw
+		if not recording:
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
 		var size := clampi(int(req.get("size", 512)), 64, SNAP_SIZE)
 		if _bridge != null:
 			_bridge.emit_sticker(JSON.stringify({"id": req.id, "png": _snapshot(size, size)}))
 	_set_stage_visible(true)
+	_turntable.rotation.y = was_turned
+	_sticker_busy = false
+	set_moving(_moving)
 	assembler.set_openness(was_open)
 	if was == CharacterAssembler.CUSTOM_EXPRESSION:
 		assembler.set_expression_pose(was_pose)
 	else:
 		assembler.set_expression(was)
-	_sticker_busy = false
 
 
 ## Everything on the turntable that is not the character.
@@ -268,8 +311,12 @@ func _set_stage_visible(on: bool) -> void:
 
 ## A three-quarter front view measured from the CHARACTER, so a sticker comes
 ## out the same whichever way the turntable happens to face.
-func _aim_sticker_camera(framing: String) -> void:
+func _aim_sticker_camera(framing: String, recording := false) -> void:
 	var frame := _framing(framing)
+	life.view = {} if framing == "body" else frame
+	if recording and assembler.config.get("life", {}).get("hop", false):
+		frame.distance *= 1.0 + 0.2 / float(frame.span)  # room to hop
+		frame.y += 0.08
 	var look := Basis(Vector3.UP, deg_to_rad(16.0)) * Basis(Vector3.RIGHT, deg_to_rad(-3.0))
 	var local := Transform3D(look, Vector3(0, frame.y, 0) + look * Vector3(0, 0, frame.distance))
 	_snap_camera.fov = _camera.fov

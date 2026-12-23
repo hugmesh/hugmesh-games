@@ -13,23 +13,16 @@ extends Node3D
 # avatar_manager owns this node and moves its PARENT. Everything under here is
 # rebuilt whenever a member's character changes.
 
-## A blink every few seconds, closing and opening over this long.
-const BLINK_TIME := 0.16
-const BLINK_GAP := Vector2(2.4, 6.0)
 ## The mouth moves towards the amplitude it was sent instead of jumping to it.
 const MOUTH_SPEED := 18.0
 
 var config: Dictionary = {}
 var rig: CharacterAssembler = null
+## Breathing, blinking and the rest, and whatever this person holds.
+var life: CharForgeLife = null
 
 var _openness := 0.0
 var _shown_openness := 0.0
-var _blink_in := 0.0
-var _rng := RandomNumberGenerator.new()
-
-
-func _init() -> void:
-	_blink_in = _rng.randf_range(BLINK_GAP.x, BLINK_GAP.y)
 
 
 ## Builds (or rebuilds) the person. Any value is safe: what cannot be used falls
@@ -40,6 +33,8 @@ func assemble(raw_config: Variant) -> void:
 		rig = CharacterAssembler.new()
 		rig.name = "Forge"
 		add_child(rig)
+		life = CharForgeLife.new(rig)
+		add_child(life)
 	rig.apply_config(config)
 	rig.set_openness(_shown_openness)
 
@@ -52,16 +47,6 @@ func _process(delta: float) -> void:
 		if absf(_shown_openness - _openness) < 0.01:
 			_shown_openness = _openness
 		rig.set_openness(_shown_openness)
-	# A camera knows when its wearer blinks; everyone else blinks by themselves.
-	if not rig.live_face.is_empty():
-		rig.set_blink(0.0)
-		return
-	_blink_in -= delta
-	if _blink_in < -BLINK_TIME:
-		_blink_in = _rng.randf_range(BLINK_GAP.x, BLINK_GAP.y)
-		rig.set_blink(0.0)
-	elif _blink_in < 0.0:
-		rig.set_blink(sin(-_blink_in / BLINK_TIME * PI))
 
 
 ## One of the ten canonical expressions; anything else is neutral.

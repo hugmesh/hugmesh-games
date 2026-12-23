@@ -732,6 +732,10 @@ func _capsule(radius: float, height: float) -> CapsuleMesh:
 
 
 func _sphere(radius: float) -> SphereMesh:
+	return sphere(radius)
+
+
+static func sphere(radius: float) -> SphereMesh:
 	var s := SphereMesh.new()
 	s.radius = radius
 	s.height = radius * 2.0
@@ -1108,6 +1112,13 @@ func _arm(body: Node3D, side: float, family: String) -> void:
 	var root := Vector3(side * (0.262 if is_robot else 0.150 * shoulder), 1.118 + _hip_lift, 0.0)
 	var elbow := root + Vector3(side * 0.056, -0.205, -0.012) * a
 	var wrist := elbow + Vector3(side * 0.030, -0.200, 0.045) * a
+	if config.get("life", {}).has("holding"):
+		# Both hands on whatever it carries (CharForgeLife puts it there).
+		wrist = Vector3(side * 0.135, 0.965 + _hip_lift, _torso_z(0.0, 1.02) + CharForgeLife.HELD_REACH * 0.62)
+		var reach := wrist - root
+		var bone := 0.21 * a
+		var out := maxf(bone * bone - reach.length_squared() * 0.25, 0.0004)
+		elbow = root + reach * 0.5 + Vector3(side * 0.72, -0.62, -0.30).normalized() * sqrt(out)
 	_m(body, "Shoulder" + suffix, _sphere(r_shoulder), upper_mat, root)
 	_segment(body, "Arm" + suffix, root, elbow, r_shoulder, r_elbow, upper_mat)
 	_m(body, "Elbow" + suffix, _sphere(r_elbow), lower_mat, elbow)

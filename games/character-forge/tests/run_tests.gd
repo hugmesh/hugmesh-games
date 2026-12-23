@@ -43,6 +43,10 @@ func _run_all() -> void:
 	_test_expressions_change_the_rig()
 	_test_openness_drives_jaw()
 	_test_live_face()
+	_test_life_settings()
+	_test_studio_moves()
+	_test_life_moves_and_holds_still()
+	_test_life_hands_reach_the_prop()
 	_test_face_note()
 	_test_randomizer_deterministic_and_coherent()
 	_test_studio_scene_instantiates()
@@ -2134,6 +2138,30 @@ func _test_shader_contract() -> void:
 
 # ── Studio GUI wiring for the v2 surfaces ────────────────────────────────────
 
+func _test_studio_moves() -> void:
+	var studio: Node = (load("res://scenes/studio.tscn") as PackedScene).instantiate()
+	get_root().add_child(studio)
+	var cfg := Char3DConfig.defaults()
+	cfg["life"] = {"holding": "orb", "hop": true, "hearts": true}
+	studio.assembler.apply_config(Char3DConfig.sanitize(cfg))
+	_check(studio.life.moving, "the character moves on the turntable")
+	var held: Vector3 = studio.life.get_node("Held").position
+	var bust: Dictionary = studio._framing("bust")
+	_check(absf(held.y - float(bust.y)) < float(bust.span) * 0.5, "a sticker of someone holding something shows it")
+	studio.life.view = bust
+	studio.life.rest()
+	for heart in studio.life._hearts:
+		_check(absf(heart.position.x) < float(bust.span) * 0.5 and absf(heart.position.y - float(bust.y)) < float(bust.span) * 0.5,
+				"a close-up has its hearts in the picture")
+	studio.set_moving(false)
+	_check(not studio.life.moving, "the host can hold it still")
+	studio._sticker_busy = true
+	studio.set_moving(true)
+	_check(not studio.life.moving, "a sticker being made is not disturbed")
+	studio._sticker_busy = false
+	studio.free()
+
+
 func _test_studio_v2_controls() -> void:
 	var scene: PackedScene = load("res://scenes/studio.tscn")
 	var studio := scene.instantiate()
@@ -2220,6 +2248,79 @@ func _test_rig_auto_adjust_is_deterministic_and_bounded() -> void:
 	_check(a.config.get("rig", {}) == first, "auto-adjust lands on the config the host will save")
 	get_root().remove_child(a)
 	a.free()
+
+func _living(family: String, life: Dictionary) -> Array:
+	var a := CharacterAssembler.new()
+	get_root().add_child(a)
+	var cfg := Char3DConfig.defaults()
+	cfg.head.family = family
+	cfg.body.archetype = family
+	cfg["life"] = life
+	a.apply_config(Char3DConfig.sanitize(cfg))
+	var living := CharForgeLife.new(a)
+	get_root().add_child(living)
+	return [a, living]
+
+
+func _test_life_settings() -> void:
+	_check(Char3DConfig.sanitize_life({"hop": true, "hearts": false, "holding": "book", "x": 1})
+			== {"hop": true, "holding": "book"}, "life keeps what is on and drops the rest")
+	_check(Char3DConfig.sanitize_life({"hop": "true", "holding": "gun"}).is_empty(),
+			"life refuses other types and unknown props")
+	_check(not Char3DConfig.sanitize({"life": {"hop": false}}).has("life"), "a life with nothing on is not emitted")
+	var text := FileAccess.get_file_as_string("res://tests/fixtures/server-contract.fixtures.json")
+	var limits: Dictionary = JSON.parse_string(text).serverContract
+	_check(limits.props == Char3DConfig.PROPS.keys(), "the props match the shared contract")
+	_check(limits.lifeSwitches == Char3DConfig.LIFE_SWITCHES, "the switches match the shared contract")
+	var outlined := Char3DConfig.sanitize({"life": {"outline": true}})
+	_check(CharForgeMaterials.for_config(outlined).region("fur").next_pass != null, "outline draws the hull")
+	_check(CharForgeMaterials.for_config(Char3DConfig.defaults()).region("fur").next_pass == null,
+			"and only for the character that asked")
+
+
+func _test_life_moves_and_holds_still() -> void:
+	for family in Char3DConfig.FAMILIES:
+		var pair := _living(family, {"hop": true, "hearts": true, "sparkles": true, "holding": "orb"})
+		var a: CharacterAssembler = pair[0]
+		var living: CharForgeLife = pair[1]
+		living.hold(0.0)
+		var start := a.transform
+		living.hold(CharForgeLife.LOOP * 0.79)
+		_check(a.position.y > 0.1, "%s leaves the ground when it hops" % family)
+		living.hold(CharForgeLife.LOOP * 0.91)
+		_check(a.blink > 0.9, "%s blinks once a round" % family)
+		living.hold(CharForgeLife.LOOP * 0.999)
+		_check(a.transform.is_equal_approx(start) or a.position.distance_to(start.origin) < 0.004,
+				"%s ends a round where it began" % family)
+		living.rest()
+		_check(a.transform == Transform3D.IDENTITY and is_zero_approx(a.blink), "%s can stand still, eyes open" % family)
+		a.set_expression("happy")
+		_check(a.transform == Transform3D.IDENTITY, "%s: an expression does not fight the movement" % family)
+		living.free()
+		a.free()
+
+
+## The hands must be ON the thing: close beside it and in front of the chest.
+func _test_life_hands_reach_the_prop() -> void:
+	for family in Char3DConfig.FAMILIES:
+		if family == "slime":
+			continue  # no hands
+		for arms in [0.0, 0.5, 1.0]:
+			var pair := _living(family, {"holding": "orb"})
+			var a: CharacterAssembler = pair[0]
+			var living: CharForgeLife = pair[1]
+			var cfg: Dictionary = a.config.duplicate(true)
+			cfg.body.arms = arms
+			a.apply_config(cfg)
+			living.rest()
+			var held: Node3D = living.get_node("Held")
+			for side in ["L", "R"]:
+				var hand: Node3D = a.rig_ref("body").get_node("Hand" + side)
+				var away: Vector3 = hand.global_position - held.global_position
+				_check(away.length() < 0.24, "%s hand %s is on what it holds (%.2f away, arms %.1f)" % [family, side, away.length(), arms])
+			living.free()
+			a.free()
+
 
 func _test_blocking_measurement() -> void:
 	# Exact surface areas: a 1x1x1 box is 6, and the basis is applied to the

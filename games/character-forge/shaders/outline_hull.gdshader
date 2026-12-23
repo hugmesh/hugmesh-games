@@ -12,7 +12,7 @@
 shader_type spatial;
 render_mode unshaded, cull_front, depth_draw_opaque;
 
-uniform vec4 outline_color : source_color = vec4(0.09, 0.08, 0.11, 1.0);
+uniform vec4 outline_color : source_color = vec4(0.25, 0.13, 0.31, 1.0);
 // World-unit inflation — tuned for the ~1.8-unit-tall avatar rigs.
 uniform float outline_width : hint_range(0.0, 0.05) = 0.008;
 

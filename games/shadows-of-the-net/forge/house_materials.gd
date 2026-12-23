@@ -236,4 +236,5 @@ func _apply_style(mat: ShaderMaterial) -> void:
 
 
 func _apply_outline(mat: ShaderMaterial) -> void:
-	mat.next_pass = outline_material() if outline_enabled else null
+	var wanted: bool = outline_enabled or _config.get("life", {}).get("outline", false)
+	mat.next_pass = outline_material() if wanted else null
