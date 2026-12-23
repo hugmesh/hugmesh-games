@@ -7,8 +7,8 @@ extends Node3D
 # the HugMesh dragon, has; the character studio's rig/life.ts is the 2D twin and
 # shares the prop names, so a character can carry the same thing in both.
 #
-# Put it NEXT TO an assembler, under the same parent. It moves whole nodes only:
-# an imported model (VRoid included) is carried and turned, never reshaped.
+# Put it NEXT TO an assembler, under the same parent. An imported model (VRoid
+# included) is carried whole; CharForgeModelPose turns its arms and shuts its eyes.
 
 ## Every movement fits a whole number of times into this, so a recording loops.
 const LOOP := 3.2
@@ -46,8 +46,8 @@ var _dots: Array[Node3D] = []
 var _hearts: Array[MeshInstance3D] = []
 var _sparkles: Array[MeshInstance3D] = []
 var _height := 1.6
-## An imported model's own shut-eye shape: [mesh, blend shape index], or empty.
-var _shut_shape: Array = []
+## The arms and eyelids of an imported model; null for our own characters.
+var _model: CharForgeModelPose = null
 
 
 func _init(target: CharacterAssembler = null) -> void:
@@ -127,7 +127,8 @@ func refresh() -> void:
 	_sparkles.clear()
 	var head := assembler.rig_ref("head")
 	_height = _in_assembler(head).origin.y + 0.3 if head != null else 1.6
-	_shut_shape = _find_shut_shape()
+	var shown := assembler.get_node_or_null(CharForgeModelPose.MODEL_NODE) as Node3D
+	_model = CharForgeModelPose.new(shown) if shown != null else null
 	var life: Dictionary = assembler.config.get("life", {})
 	if life.get("hearts", false):
 		for spot in HEARTS:
@@ -140,6 +141,11 @@ func refresh() -> void:
 		_held.name = "Held"
 		add_child(_held)
 		_build_prop(life.holding)
+	if _model != null and _model.has_arms():
+		if _held != null and _model.has_free_hands():
+			_model.hold(_held_at())
+		else:
+			_model.hang()
 	if moving:
 		_pose(_time, 0.0)
 	else:
@@ -213,22 +219,8 @@ func _wings() -> Array[Node3D]:
 func _blink(shut: float) -> void:
 	if not is_equal_approx(assembler.blink, shut):
 		assembler.set_blink(shut)
-	if not _shut_shape.is_empty() and is_instance_valid(_shut_shape[0]):
-		(_shut_shape[0] as MeshInstance3D).set_blend_shape_value(_shut_shape[1], shut)
-
-
-## The blink an imported model was made with, if it has one.
-func _find_shut_shape() -> Array:
-	var model := assembler.get_node_or_null("PackMesh")
-	if model == null:
-		return []
-	for node in model.find_children("*", "MeshInstance3D", true, false):
-		var mesh_node := node as MeshInstance3D
-		for shape in ["Fcl_EYE_Close", "blink", "Blink", "eyesClosed"]:
-			var index := mesh_node.find_blend_shape_by_name(shape)
-			if index >= 0:
-				return [mesh_node, index]
-	return []
+	if _model != null:
+		_model.blink(shut)
 
 
 # =============================================================================
@@ -246,17 +238,20 @@ func _in_assembler(node: Node3D) -> Transform3D:
 
 
 func _carry() -> void:
-	if _held == null:
-		return
-	var chest := assembler.rig_ref("chest_front")
-	if chest == null:
-		return
-	var at := _in_assembler(chest).origin
+	if _held != null:
+		_held.transform = assembler.transform * Transform3D(Basis.from_scale(Vector3.ONE * PROP_SIZE), _held_at())
+
+
+## Where the held thing is, as the assembler sees it.
+func _held_at() -> Vector3:
+	var front := _in_assembler(assembler.rig_ref("chest_front")).origin
+	front.z += HELD_REACH
+	if _model != null and _model.has_free_hands():
+		return _model.chest(front.z)
 	if String(assembler.config.head.family) == "slime":
 		# No arms and no chest: it floats before the middle of the upper blob.
-		at = Vector3(0, 0.68 * float(assembler.config.body.height), 0.24)
-	_held.transform = assembler.transform * Transform3D(
-			Basis.from_scale(Vector3.ONE * PROP_SIZE), at + Vector3(0, 0, HELD_REACH))
+		return Vector3(0, 0.68 * float(assembler.config.body.height), 0.24 + HELD_REACH)
+	return front
 
 
 func _show_extras(t: float) -> void:

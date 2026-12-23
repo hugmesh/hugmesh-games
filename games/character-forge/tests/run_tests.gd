@@ -47,6 +47,7 @@ func _run_all() -> void:
 	_test_studio_moves()
 	_test_life_moves_and_holds_still()
 	_test_life_hands_reach_the_prop()
+	_test_imported_models_stand_and_hold()
 	_test_face_note()
 	_test_randomizer_deterministic_and_coherent()
 	_test_studio_scene_instantiates()
@@ -2320,6 +2321,56 @@ func _test_life_hands_reach_the_prop() -> void:
 				_check(away.length() < 0.24, "%s hand %s is on what it holds (%.2f away, arms %.1f)" % [family, side, away.length(), arms])
 			living.free()
 			a.free()
+
+
+func _test_imported_models_stand_and_hold() -> void:
+	for file in ["vroid-cc0-v1/models/base_a.vrm", "godette-v1/models/godette.vrm",
+			"polygonalmind-100avatars-v1/models/100avatars_003_jimmy.vrm", "kaykit-adventurers-v1/models/barbarian.glb"]:
+		var pair := _living("humanoid", {})
+		var a: CharacterAssembler = pair[0]
+		var living: CharForgeLife = pair[1]
+		var mount := CharForgeMount.new(a)
+		get_root().add_child(mount)
+		mount.mounted.connect(func(_k: String, _e: Dictionary, _r: Node3D) -> void: living.refresh())
+		var bytes := FileAccess.get_file_as_bytes("res://assets/packs/" + file)
+		_check(mount.import_bytes(bytes, file.get_file()).ok, "%s imports" % file)
+		var pose: CharForgeModelPose = living._model
+		_check(pose != null and pose.has_arms(), "%s: its arms are found" % file)
+		if pose == null or not pose.has_arms():
+			continue
+		var bones := func(arm: Dictionary) -> Array:
+			return [pose._at(arm.upper).distance_to(pose._at(arm.lower)), pose._at(arm.lower).distance_to(pose._at(arm.hand))]
+		var lengths: Array = pose._arms.map(bones)
+		for arm in pose._arms:
+			var down: Vector3 = pose._at(arm.hand) - pose._at(arm.upper)
+			_check(-down.y > absf(down.x) * 2.0, "%s: its arms hang instead of sticking out" % file)
+		a.config["life"] = {"holding": "orb"}
+		living.refresh()
+		living.rest()
+		pose = living._model
+		var held: Node3D = living.get_node("Held")
+		for arm in pose._arms:
+			var away: float = pose._at(arm.hand).distance_to(held.position)
+			_check((away < 0.24) == pose.has_free_hands(), "%s: free hands are on what it holds (%.2f away)" % [file, away])
+		_check(_near(pose._arms.map(bones), lengths), "%s: nothing is stretched" % file)
+		if file.ends_with(".vrm"):
+			_check(pose.can_blink(), "%s blinks" % file)
+			living.hold(CharForgeLife.LOOP * 0.91)
+			var lid: Array = pose._eyelids[0]
+			_check((lid[0] as MeshInstance3D).get_blend_shape_value(lid[1]) > 0.8, "%s shuts its eyes" % file)
+			living.rest()
+			_check(is_zero_approx((lid[0] as MeshInstance3D).get_blend_shape_value(lid[1])), "%s opens them again" % file)
+		mount.free()
+		living.free()
+		a.free()
+
+
+func _near(left: Array, right: Array) -> bool:
+	for i in left.size():
+		for j in 2:
+			if absf(left[i][j] - right[i][j]) > 0.001:
+				return false
+	return true
 
 
 func _test_blocking_measurement() -> void:

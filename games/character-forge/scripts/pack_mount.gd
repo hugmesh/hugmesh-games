@@ -57,7 +57,7 @@ signal mount_failed(entry: Dictionary, reason: String)
 var wears_mtoon := false
 
 ## Name of the node the loaded mesh is parented under (one per assembler).
-const MOUNT_NODE_NAME := "PackMesh"
+const MOUNT_NODE_NAME := CharForgeModelPose.MODEL_NODE
 
 ## Node name of the BoneAttachment3D carrying the procedural head on a body mount.
 const HEAD_GRAFT_NAME := "ProceduralHeadGraft"
