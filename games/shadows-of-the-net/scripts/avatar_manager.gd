@@ -1,6 +1,6 @@
 extends Node3D
 
-# Roster → rigs. Owns one CharacterAssembler rig per participant (keyed by a
+# Roster → rigs. Owns one RoomAvatar rig per participant (keyed by a
 # string user key: mxid in matrix mode, characterId in session mode), applies
 # pose / seat / openness / expression / blendshape / speaking updates, and
 # smooths remote motion. Seat + stage anchors are resolved from the scene by
@@ -10,18 +10,19 @@ extends Node3D
 #
 #   AvatarManager
 #   └── Avatar_<key> (Node3D)      ← the node this manager MOVES (target_pos/yaw)
-#       ├── Rig (CharacterAssembler)  ← re-assembled on every avatar() update
+#       ├── Rig (RoomAvatar)  ← re-assembled on every avatar() update
 #       ├── Billboard (MeshInstance3D) ← billboard mode only (hidden otherwise)
 #       ├── NameTag (Label3D)
 #       └── SpeakingRing (MeshInstance3D)
 #
 # The nametag, billboard and speaking ring are SIBLINGS of the rig, never its
-# children: CharacterAssembler.assemble() frees ALL of its own children on every
+# children: RoomAvatar.assemble() frees ALL of its own children on every
 # rebuild (`for child in get_children(): child.queue_free()`), so anything
 # parented to the rig is destroyed the first time a participant publishes their
 # config — which is the normal roster→avatar order, i.e. everyone.
 
-const CharacterAssembler := preload("res://scripts/character_assembler.gd")
+const RoomAvatar := preload("res://scripts/room_avatar.gd")
+const FaceMap := preload("res://forge/face_map.gd")
 ## Reused for its decoder, not for its nodes: sniff_format/decode_image are the
 ## room's ONE place that turns bytes into an Image, so a billboard sticker and a
 ## table placement accept exactly the same containers by construction.
@@ -37,12 +38,22 @@ const MAX_NAMETAG := 24
 ## The blank billboard plate: what a billboard participant looks like before
 ## their sticker BYTES arrive, and what clearing a sticker restores.
 const BILLBOARD_BLANK := Color(0.12, 0.14, 0.22)
+## A flat character stands this tall, as wide as its picture asks, with its
+## face level with everyone else's across the table.
+const PLATE_HEIGHT := 1.5
+const PLATE_MAX_WIDTH := 1.5
+const PLATE_FLOOR := 0.35
+## Between the table (2.4) and the seats (5.2).
+const ENTRY_RADIUS := 3.9
+## How far a flat character with no face note bobs while it talks. Its mouth is
+## unknown, so the whole figure moves rather than a mouth in the wrong place.
+const PLATE_BOB := 0.035
 
 var seats_root: Node3D = null
 var stage_anchor: Node3D = null
 var local_key := ""
 
-## key → {root: Node3D, rig: CharacterAssembler, target_pos: Vector3,
+## key → {root: Node3D, rig: RoomAvatar, target_pos: Vector3,
 ##        target_yaw: float, seat: int, on_stage: bool,
 ##        ring: MeshInstance3D, label: Label3D}
 var _avatars: Dictionary = {}
@@ -55,6 +66,7 @@ func _process(delta: float) -> void:
 		var root_node: Node3D = av["root"]
 		root_node.position = root_node.position.lerp(av["target_pos"], t)
 		root_node.rotation.y = lerp_angle(root_node.rotation.y, av["target_yaw"], t)
+		_animate_plate(av, delta)
 
 
 ## The nametag text for a participant: the DISPLAY NAME the host supplies in
@@ -68,7 +80,7 @@ func _process(delta: float) -> void:
 ## goes anywhere near a Label3D — an unsanitised tag lets one member's name
 ## visually rewrite their neighbour's.
 static func nametag_for(key: String, display_name: String) -> String:
-	var clean := CharacterAssembler.display_name(display_name)
+	var clean := RoomAvatar.display_name(display_name)
 	if clean == "":
 		clean = key.get_slice(":", 0).trim_prefix("@")
 	return clean.substr(0, MAX_NAMETAG)
@@ -82,6 +94,7 @@ func upsert(key: String, config: Variant, meta: Dictionary = {}) -> void:
 	if _avatars.has(key):
 		if config != null:
 			(_avatars[key]["rig"] as Node3D).call("assemble", config)
+			_place_overhead(_avatars[key])
 		_apply_meta(key, meta)
 		return
 	if _avatars.size() >= MAX_AVATARS:
@@ -90,13 +103,16 @@ func upsert(key: String, config: Variant, meta: Dictionary = {}) -> void:
 	var root_node := Node3D.new()
 	root_node.name = "Avatar_" + key.validate_node_name()
 	add_child(root_node)
+	var entry := entry_point(key)
+	root_node.position = entry
+	root_node.rotation.y = atan2(-entry.x, -entry.z)
 
 	# The rig is a CHILD of the per-participant root — assemble() wipes its own
 	# children, so the room-owned decorations below must not live under it.
-	var rig := CharacterAssembler.new()
+	var rig := RoomAvatar.new()
 	rig.name = "Rig"
 	root_node.add_child(rig)
-	rig.assemble(config if config != null else CharacterAssembler.random_config(hash(key)))
+	rig.assemble(config if config != null else RoomAvatar.random_config(hash(key)))
 
 	# A flat sticker plane for billboard-mode participants — hidden until the
 	# avatar envelope says `mode:"billboard"` or a `sticker` payload arrives.
@@ -110,6 +126,8 @@ func upsert(key: String, config: Variant, meta: Dictionary = {}) -> void:
 	billboard_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	billboard_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	billboard_mat.albedo_color = BILLBOARD_BLANK
+	billboard_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	billboard_mat.texture_repeat = false  # or the feet show as a line above the head
 	billboard.material_override = billboard_mat
 	billboard.position = Vector3(0, 0.95, 0)
 	billboard.visible = false
@@ -140,9 +158,11 @@ func upsert(key: String, config: Variant, meta: Dictionary = {}) -> void:
 	root_node.add_child(ring)
 
 	_avatars[key] = {"root": root_node, "rig": rig,
-			"target_pos": Vector3.ZERO, "target_yaw": 0.0,
+			"target_pos": entry, "target_yaw": root_node.rotation.y,
 			"seat": -1, "on_stage": false, "ring": ring, "label": label,
-			"billboard": billboard, "mode": "", "sticker": "", "has_sticker": false}
+			"billboard": billboard, "mode": "", "sticker": "", "has_sticker": false,
+			"openness": 0.0, "shown_openness": 0.0, "blink_in": 3.0, "plate_y": 0.95}
+	_place_overhead(_avatars[key])
 	_apply_meta(key, meta)
 
 
@@ -183,6 +203,43 @@ func _apply_meta(key: String, meta: Dictionary) -> void:
 	_show_billboard(av, mode == "billboard")
 
 
+## Where somebody stands when they come in: around the table, looking at it. Every
+## client works out the same place from the same key, and neighbouring keys land
+## far apart (the golden angle), so a room does not fill up on one spot.
+static func entry_point(key: String) -> Vector3:
+	var angle := fmod(absi(key.hash()) * 2.399963, TAU)
+	return Vector3(sin(angle), 0.0, cos(angle)) * ENTRY_RADIUS
+
+
+## Floats the name and the speaking ring just above whoever is standing there.
+func _place_overhead(av: Dictionary) -> void:
+	var rig: Node3D = av["rig"]
+	var height: float = rig.call("top")
+	var plate: MeshInstance3D = av["billboard"]
+	if plate.visible:
+		height = float(av["plate_y"]) + (plate.mesh as QuadMesh).size.y * 0.5
+	(av["ring"] as Node3D).position.y = height + 0.1
+	(av["label"] as Node3D).position.y = height + 0.23
+
+
+## Moves the mouth and lids of a flat character that is on show.
+func _animate_plate(av: Dictionary, delta: float) -> void:
+	var plate: MeshInstance3D = av["billboard"]
+	if not is_instance_valid(plate) or not plate.visible or not av["has_sticker"]:
+		return
+	av["shown_openness"] = lerpf(av["shown_openness"], av["openness"], clampf(delta * 18.0, 0.0, 1.0))
+	var face := (plate.material_override as StandardMaterial3D).next_pass as ShaderMaterial
+	if face == null:
+		plate.position.y = float(av["plate_y"]) + PLATE_BOB * float(av["shown_openness"])
+		return
+	face.set_shader_parameter("openness", av["shown_openness"])
+	av["blink_in"] = float(av["blink_in"]) - delta
+	if av["blink_in"] < -RoomAvatar.BLINK_TIME:
+		av["blink_in"] = randf_range(RoomAvatar.BLINK_GAP.x, RoomAvatar.BLINK_GAP.y)
+	face.set_shader_parameter("blink",
+			sin(clampf(-av["blink_in"] / RoomAvatar.BLINK_TIME, 0.0, 1.0) * PI))
+
+
 ## Flip a participant between their flat plate and their 3D rig. The ONE place
 ## that decides which of the two is visible — the avatar envelope's `mode` slot
 ## and the `sticker` byte channel are two producers for the same question, and
@@ -192,6 +249,7 @@ func _show_billboard(av: Dictionary, on: bool) -> void:
 	if is_instance_valid(billboard):
 		(billboard as MeshInstance3D).visible = on
 	(av["rig"] as Node3D).visible = not on
+	_place_overhead(av)
 
 
 ## Put a participant's VN sticker on their billboard plate — the §5
@@ -233,6 +291,7 @@ func set_sticker(key: String, bytes: PackedByteArray) -> void:
 	if bytes.is_empty():
 		mat.albedo_texture = null
 		mat.albedo_color = BILLBOARD_BLANK
+		mat.next_pass = null
 		av["has_sticker"] = false
 		_show_billboard(av, false)
 		return
@@ -250,6 +309,15 @@ func set_sticker(key: String, bytes: PackedByteArray) -> void:
 		return
 	mat.albedo_texture = ImageTexture.create_from_image(img)
 	mat.albedo_color = Color.WHITE
+	var aspect := float(img.get_width()) / maxf(img.get_height(), 1.0)
+	var size := Vector2(PLATE_HEIGHT * aspect, PLATE_HEIGHT)
+	if size.x > PLATE_MAX_WIDTH:
+		size *= PLATE_MAX_WIDTH / size.x
+	((plate as MeshInstance3D).mesh as QuadMesh).size = size
+	av["plate_y"] = PLATE_FLOOR + size.y * 0.5
+	(plate as MeshInstance3D).position.y = av["plate_y"]
+	var face := FaceMap.read(bytes)
+	mat.next_pass = null if face.is_empty() else FaceMap.overlay(face, mat.albedo_texture, true)
 	av["has_sticker"] = true
 	_show_billboard(av, true)
 
@@ -377,6 +445,7 @@ func set_openness(key: String, value: float) -> void:
 	# openness is peer-supplied: NaN would propagate into the jaw rotation.
 	if not is_finite(value):
 		return
+	_avatars[key]["openness"] = clampf(value, 0.0, 1.0)
 	(_avatars[key]["rig"] as Node3D).call("set_openness", clampf(value, 0.0, 1.0))
 
 
@@ -395,6 +464,7 @@ func set_blendshapes(key: String, weights: PackedByteArray) -> void:
 	if not ensure(key):
 		return
 	(_avatars[key]["rig"] as Node3D).call("set_blendshapes", weights)
+	_avatars[key]["openness"] = (_avatars[key]["rig"] as Node3D).call("get_openness")
 
 
 func set_speaking(key: String, value: bool) -> void:

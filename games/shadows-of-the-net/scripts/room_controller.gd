@@ -141,8 +141,7 @@ func _ready() -> void:
 		Mode.MATRIX:
 			_setup_matrix()
 		Mode.NATIVE:
-			_local_key = "local"
-			_avatars.call("ensure", _local_key)
+			_enter_as("local")
 	_mode_label.text = "shadows-of-the-net — %s mode" % Mode.keys()[mode].to_lower()
 
 
@@ -186,7 +185,8 @@ func _process(delta: float) -> void:
 	# seat/pose is the play space anchor).
 	if XrBoot.xr_active and _local != null:
 		_xr_rig.position = Vector3(_local.get("pos").x, 0, _local.get("pos").z)
-		_xr_rig.rotation.y = float(_local.get("yaw"))
+		# A headset looks down -Z; the room's forward is +Z.
+		_xr_rig.rotation.y = float(_local.get("yaw")) + PI
 
 # ═════════════════════════════════════════════════════════════════════════════
 # session mode
@@ -203,9 +203,7 @@ func _setup_session() -> void:
 	# isCreator() check. _on_world_forbidden is the belt-and-braces path for a
 	# session created before that pin existed.
 	_is_host = int(_session.get("slot_index")) == 0
-	_local_key = str(int(_session.get("character_id")))
-	_avatars.set("local_key", _local_key)
-	_avatars.call("ensure", _local_key)
+	_enter_as(str(int(_session.get("character_id"))))
 	if _is_host:
 		# Seed the initial (empty) room state so late guests sync. No longer
 		# deferred: _broadcast_world only raises the dirty flag now, and
@@ -655,9 +653,17 @@ func _any_on_stage() -> bool:
 
 
 func _on_set_local(user_id: String) -> void:
-	_local_key = user_id
-	_avatars.set("local_key", user_id)
-	_avatars.call("ensure", user_id)
+	_enter_as(user_id)
+
+
+## This player is `key`: stand them, and the camera behind them, where they come in.
+func _enter_as(key: String) -> void:
+	if key == _local_key:
+		return
+	_local_key = key
+	_avatars.set("local_key", key)
+	_avatars.call("ensure", key)
+	_local.call("stand_at", _avatars.call("entry_point", key))
 
 
 func _on_enter_vr_requested() -> void:

@@ -39,7 +39,7 @@ var pos := Vector3(0, 0, 3.5)
 var yaw := PI            # facing the room center from +Z
 var seat := -1
 
-var _cam_yaw := PI
+var _cam_yaw := 0.0      # behind the player, who looks at the table
 var _cam_pitch := 0.35
 var _cam_dist := 4.0
 var _dragging := false
@@ -196,10 +196,15 @@ func sit(seat_index: int) -> void:
 	if seats_root == null or seat_index < 0 or seat_index >= seats_root.get_child_count():
 		return
 	var anchor := seats_root.get_child(seat_index) as Node3D
+	# Only when the seat is new: the host repeats the seat map on every tick, and
+	# the view must stay where the player turned it.
+	var moved := seat != seat_index
 	seat = seat_index
 	_walk_target = Vector3.INF
 	pos = Vector3(anchor.position.x, 0, anchor.position.z)
 	yaw = atan2(-anchor.position.x, -anchor.position.z)
+	if moved:
+		_cam_yaw = yaw + PI
 	_dirty = true
 	_update_camera()
 
@@ -221,5 +226,6 @@ func stand_at(point: Vector3) -> void:
 	_walk_target = Vector3.INF
 	pos = Vector3(point.x, 0, point.z)
 	yaw = atan2(-point.x, -point.z)
+	_cam_yaw = yaw + PI
 	_dirty = true
 	_update_camera()

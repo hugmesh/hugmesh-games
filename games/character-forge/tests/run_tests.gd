@@ -42,6 +42,8 @@ func _run_all() -> void:
 	_test_all_families_build_distinct_heads()
 	_test_expressions_change_the_rig()
 	_test_openness_drives_jaw()
+	_test_live_face()
+	_test_face_note()
 	_test_randomizer_deterministic_and_coherent()
 	_test_studio_scene_instantiates()
 
@@ -424,6 +426,59 @@ func _test_expressions_change_the_rig() -> void:
 	_check(a.expression == "neutral", "unknown expression label ignored")
 	get_root().remove_child(a)
 	a.free()
+
+
+## A webcam's scores move the lips, lids and pupils on top of the expression.
+func _test_live_face() -> void:
+	var a := CharacterAssembler.new()
+	get_root().add_child(a)
+	a.apply_config(Char3DConfig.sanitize({"head": {"family": "canid"}}))
+	var line := a.find_child("Line", true, false) as MeshInstance3D
+	var rest := line.mesh.get_aabb().size.x
+	var scores := PackedByteArray()
+	scores.resize(CharacterAssembler.FACE_SCORE_COUNT)
+	scores[CharacterAssembler.FACE_SCORES.mouthPucker] = 255
+	scores[CharacterAssembler.FACE_SCORES.eyeBlinkRight] = 255
+	scores[CharacterAssembler.FACE_SCORES.jawOpen] = 128
+	a.set_face_weights(scores)
+	_check(line.mesh.get_aabb().size.x < rest * 0.8, "a pucker narrows the mouth")
+	_check(a.rig_ref("shut_r").visible and not a.rig_ref("shut_l").visible, "only the winking eye shuts")
+	_check(a.openness > 0.5, "the jaw score opens the mouth")
+	a.set_face_weights(PackedByteArray())
+	_check(is_equal_approx(a.rig_ref("eye_r").scale.y, a.rig_ref("eye_l").scale.y),
+			"letting go of the face opens the eye again")
+	a.set_blink(1.0)
+	_check(a.rig_ref("shut_l").visible and a.rig_ref("shut_r").visible, "a blink shuts both eyes")
+	a.free()
+
+
+## Pictures say where the mouth is, so a flat character can talk elsewhere.
+func _test_face_note() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(256, 256)
+	get_root().add_child(view)
+	var a := CharacterAssembler.new()
+	view.add_child(a)
+	a.apply_config(Char3DConfig.sanitize({"head": {"family": "felid"}}))
+	var camera := Camera3D.new()
+	view.add_child(camera)
+	var head: Vector3 = a.rig_ref("head").global_position
+	camera.look_at_from_position(head + Vector3(0, 0, 1.2), head)
+	var face := a.face_in_view(camera)
+	_check(not face.is_empty(), "a face seen from the front is noted")
+	if not face.is_empty():
+		var middle: float = face.mouth[0] + face.mouth[2] * 0.5
+		_check(absf(middle - 0.5) < 0.03, "the mouth is noted in the middle")
+		_check(face.eyes.size() == 2 and face.eyes[0][1] < face.mouth[1], "both eyes are noted, above it")
+		var png := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8).save_png_to_buffer()
+		var noted := CharForgeFaceMap.write(png, face)
+		_check(Image.create_empty(1, 1, false, Image.FORMAT_RGBA8).load_png_from_buffer(noted) == OK,
+				"a PNG with a note is still a PNG")
+		_check(is_equal_approx(CharForgeFaceMap.read(noted).mouth.position.x, face.mouth[0]), "the note reads back")
+		_check(CharForgeFaceMap.read(png).is_empty(), "a plain PNG has no note")
+	camera.look_at_from_position(head - Vector3(0, 0, 1.2), head)
+	_check(a.face_in_view(camera).is_empty(), "the back of a head has no face")
+	view.free()
 
 
 func _test_openness_drives_jaw() -> void:
@@ -2538,8 +2593,10 @@ func _test_expressions_are_legible() -> void:
 	# The mouth sliders ride on the jaw joint and must move the drawn mouth.
 	a.set_expression("neutral")
 	var before: float = a.rig_ref("mouth").position.y
+	var drawn := a.find_child("Line", true, false) as MeshInstance3D
+	var width := drawn.mesh.get_aabb().size.x
 	a.set_rig({"jaw": {"offset": [0.0, 0.02, 0.0], "scale": [1.4, 1.0, 1.0]}})
-	_check(_approx(a.rig_ref("mouth").position.y, before + 0.02) and _approx(a.rig_ref("mouth").scale.x, 1.4),
+	_check(_approx(a.rig_ref("mouth").position.y, before + 0.02) and absf(drawn.mesh.get_aabb().size.x / width - 1.4) < 0.05,
 			"moving and widening the jaw joint moves and widens the mouth")
 	get_root().remove_child(a)
 	a.free()

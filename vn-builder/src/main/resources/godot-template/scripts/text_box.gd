@@ -26,5 +26,5 @@ func show_line(speaker: String, text: String, choices: Array) -> void:
             for choice in choices:
                 var btn := Button.new()
                 btn.text = choice.label
-                btn.pressed.connect(func(): get_parent().choose(choice.target_scene_id))
+                btn.pressed.connect(func(): owner.choose(choice.target_scene_id))
                 root.add_child(btn)
