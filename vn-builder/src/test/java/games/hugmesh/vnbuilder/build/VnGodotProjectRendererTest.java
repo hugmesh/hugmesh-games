@@ -94,6 +94,9 @@ class VnGodotProjectRendererTest {
                 .contains("Flatland VN").doesNotContain("{{displayName}}");
         assertThat(Files.exists(root.resolve("hugmesh_bridge.gdextension"))).isTrue();
         assertThat(Files.exists(root.resolve("bin/README.md"))).isTrue();
+        // scene_player.gd preloads these; without them the exported VN does not start.
+        assertThat(root.resolve("scripts/face_map.gd")).isRegularFile();
+        assertThat(root.resolve("shaders/talking_plate.gdshader")).isRegularFile();
     }
 
     @Test

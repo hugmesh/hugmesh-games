@@ -4,7 +4,7 @@ extends "res://tests/test_case.gd"
 # ORDINARY happy path, both fatal to a documented DESIGN §5 channel.
 #
 # 1. NAMETAG / SPEAKING RING DESTROYED BY THE FIRST avatar() UPDATE.
-#    `CharacterAssembler.assemble()` frees ALL of its own children on every
+#    `RoomAvatar.assemble()` frees ALL of its own children on every
 #    rebuild. The nametag and speaking ring used to be parented to the RIG, so
 #    the documented roster()->avatar() order (room_controller._on_roster fires
 #    before _on_avatar) destroyed both for every participant who publishes a
@@ -23,7 +23,7 @@ extends "res://tests/test_case.gd"
 #    Reachable from a Matrix roster above the clamp, or from session-mode
 #    member churn (nothing prunes departed characterIds).
 
-const CharacterAssembler := preload("res://scripts/character_assembler.gd")
+const RoomAvatar := preload("res://scripts/room_avatar.gd")
 
 
 func suite_name() -> String:
@@ -53,7 +53,7 @@ func _decorations_survive_the_roster_then_avatar_sequence() -> void:
 
 	# The documented order: roster() creates the rig, avatar() re-assembles it.
 	room.call("_on_roster", ["@bob:example.org"])
-	room.call("_on_avatar", "@bob:example.org", CharacterAssembler.random_config(1234))
+	room.call("_on_avatar", "@bob:example.org", RoomAvatar.random_config(1234))
 	# queue_free() is deferred — the damage only becomes observable next frame.
 	await tree.process_frame
 	await tree.process_frame
@@ -85,7 +85,7 @@ func _speaking_channel_works_after_an_avatar_update() -> void:
 	var room := make_room()
 	var avatars: Node3D = room.get_node("Avatars")
 	room.call("_on_roster", ["@bob:example.org"])
-	room.call("_on_avatar", "@bob:example.org", CharacterAssembler.random_config(99))
+	room.call("_on_avatar", "@bob:example.org", RoomAvatar.random_config(99))
 	await tree.process_frame
 	await tree.process_frame
 
@@ -113,7 +113,7 @@ func _repeated_avatar_updates_do_not_leak_decorations() -> void:
 	var avatars: Node3D = room.get_node("Avatars")
 	room.call("_on_roster", ["@bob:example.org"])
 	for i in 4:
-		room.call("_on_avatar", "@bob:example.org", CharacterAssembler.random_config(i))
+		room.call("_on_avatar", "@bob:example.org", RoomAvatar.random_config(i))
 		await tree.process_frame
 	await tree.process_frame
 
