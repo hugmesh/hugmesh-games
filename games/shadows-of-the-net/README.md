@@ -232,9 +232,10 @@ interface installed on the iframe window (`scripts/chat3d_bridge.gd`):
 
 * **Web** → `WebXRInterface`, `immersive-vr`, reference spaces
   `bounded-floor, local-floor, local` (required: `local-floor`). The session
-  request MUST run inside a user gesture, so the in-scene **Enter VR** button is
-  the reliable path. `Chat3D.enterVR()` is honoured, but reports `vrState(false)`
-  when the browser denies a gesture-less request. The embedding iframe needs
+  request MUST run inside a user gesture, so VR starts from the in-scene
+  **Enter VR** button. A press in the embedding page belongs to another origin and
+  does not count, so `Chat3D.enterVR()` shows that button large in the middle of
+  the room and reports `vrState(false)` until it is pressed. The embedding iframe needs
   `allow="xr-spatial-tracking"`.
 * **Native (Linux/Windows PCVR)** → OpenXR (project setting), initialised at boot.
   With no runtime it falls back silently to desktop (`xr/openxr/startup_alert=false`).
