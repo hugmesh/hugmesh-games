@@ -53,9 +53,10 @@ extends Node3D
 # without emitting `seat_clicked`, so `_sync_local_seat` (driven off the pose
 # tick) is what turns "I walked away" into a real SOTN_SEAT|-1 release.
 #
-# XR entry: xr_boot.gd (autoload). The in-scene Enter-VR button is the
-# reliable user-gesture path; Chat3D.enterVR() is honoured too but reports
-# honestly via vrState(false) when the browser denies the gesture-less request.
+# XR entry: xr_boot.gd (autoload). A browser only starts VR from a press inside
+# this frame, and the host page is another origin, so its press does not count
+# here. Chat3D.enterVR() therefore brings the in-scene Enter VR button to the
+# middle of the room, large, for the player to press.
 
 enum Mode { SESSION, MATRIX, NATIVE }
 
@@ -667,9 +668,23 @@ func _enter_as(key: String) -> void:
 
 
 func _on_enter_vr_requested() -> void:
-	# May fail without a forwarded user gesture — xr_boot reports honestly.
-	if not XrBoot.enter_vr():
-		_chat3d.call("emit_vr_state", false)
+	if XrBoot.has_user_gesture() and XrBoot.enter_vr():
+		return
+	_offer_vr(true)
+	_chat3d.call("emit_vr_state", false)
+
+
+## The Enter VR button: large in the middle of the room when the host page asked
+## for VR, small in the corner otherwise.
+func _offer_vr(large: bool) -> void:
+	# Text first: a button never gets smaller than its text.
+	_vr_button.add_theme_font_size_override("font_size", 48 if large else 16)
+	_vr_button.set_anchors_preset(Control.PRESET_CENTER if large else Control.PRESET_BOTTOM_RIGHT)
+	var box := Rect2(-240, -80, 480, 160) if large else Rect2(-160, -64, 136, 40)
+	_vr_button.offset_left = box.position.x
+	_vr_button.offset_top = box.position.y
+	_vr_button.offset_right = box.end.x
+	_vr_button.offset_bottom = box.end.y
 
 # ═════════════════════════════════════════════════════════════════════════════
 # local pose / clicks → active transport
@@ -769,6 +784,8 @@ func _on_surface_activated(surface_id: String) -> void:
 
 
 func _on_xr_state(active: bool) -> void:
+	if active:
+		_offer_vr(false)
 	if _local_key != "":
 		_avatars.call("set_visible_for", _local_key, not active)
 	if mode == Mode.MATRIX:
