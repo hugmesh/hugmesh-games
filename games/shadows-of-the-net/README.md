@@ -4,19 +4,13 @@ A noir virtual chat chamber in the style of GitS-SAC-ep.9, built as a Godot 4
 wasm-game. The room is circular. A round center table carries six media plates
 (`table-1..6`). Four wall screens (`screen-1..4`), a spotlit stage platform
 (`stage`) and a 16-seat ring complete it. Participants appear as procedural 3D
-characters (Char3DConfig v1). Much of the code exists so that one member cannot
-lie to the others.
+characters built by the room-local `CharacterAssembler` (Char3DConfig v1). Much
+of the code exists so that one member cannot lie to the others.
 
-The characters are built by the Character Forge's own engine, so the person who
-joins looks and moves like the one its owner made. `forge/` and `shaders/` hold
-copies of the forge's files. Edit `games/character-forge`, then run
-`node scripts/sync-forge-rig.mjs` and export both games. A test fails when a copy
-is out of date. `scripts/room_avatar.gd` eases the mouth towards the voice and blinks for people without a camera.
-
-A flat character (a sticker) talks too. Pictures from the character makers carry a
-note of where the mouth and eyes are (`forge/face_map.gd`), and the room draws a
-moving mouth there. A picture without the note bobs a little instead, because a
-mouth drawn in a guessed place looks worse than none.
+A sibling assembler of the same name lives in
+`games/character-forge/scripts/character_assembler.gd`. The two share the **data
+contract**, not the code. Read the provenance header in
+`scripts/character_assembler.gd` before you "re-sync" anything.
 
 Four Godot games in this repo use the Rust bridge (`three-wizards-in-a-trenchcoat`,
 `dodecahedron-demo`, `chess-godot`, `connect-four-godot`). This project does not.
@@ -104,7 +98,7 @@ postMessages with the Angular `ApiBridgeService`.
   renders as a metadata-only slate labelled with the claiming character. Bytes
   stay a matrix-mode capability.
 * Session avatars are deterministic seeded randoms
-  (`RoomAvatar.random_config(hash(characterId))`). Every client derives
+  (`CharacterAssembler.random_config(hash(characterId))`). Every client derives
   the same one, and no BFF character storage is involved.
 
 ### `mode=matrix`
@@ -254,7 +248,7 @@ GDExtension). `export_presets.cfg` gives the full rationale.
 | `scripts/room_controller.gd` | mode branch, host seat/stage arbitration, transport wiring |
 | `scripts/session_bridge.gd` | SD_* postMessage transport (pure GDScript) |
 | `scripts/chat3d_bridge.gd` | versioned Chat3D interface (matrix mode) |
-| `scripts/room_avatar.gd` | one person: the forge rig from `forge/`, driven by the room's channels |
+| `scripts/character_assembler.gd` | room-local Char3DConfig→rig assembler (shares the DATA CONTRACT — not the code — with the character-forge sibling; read its header) |
 | `scripts/avatar_manager.gd` | roster → rigs, pose smoothing, openness/blendshape/speaking drives |
 | `scripts/media_surfaces.gd` | surface registry, image texturing, ray hit-testing |
 | `scripts/local_controller.gd` | desktop controls + local pose authority |

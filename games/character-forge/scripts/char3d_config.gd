@@ -309,8 +309,9 @@ static func region_color(config: Dictionary, region: String) -> Color:
 
 static func valid_hex(value: String) -> bool:
 	if _hex_re == null:
-		_hex_re = _compile("^#[0-9a-fA-F]{3,8}$")
-	return _full_match(_hex_re, value)
+		_hex_re = RegEx.new()
+		_hex_re.compile("^#[0-9a-fA-F]{3,8}$")
+	return _hex_re.search(value) != null
 
 
 ## Optional echo of the VN character this config was mapped from (§2 source).
@@ -443,12 +444,12 @@ static func _opt_short_str(v: Variant) -> Variant:
 
 
 ## Optional part/asset id (parts.* and source slot values) clamped to the server's
-## PART_ID_PATTERN; anything else drops to null. Never shortened: the first 64
-## characters of an id name some other part, or none.
+## PART_ID_PATTERN; anything else drops to null.
 static func _opt_part_id(v: Variant) -> Variant:
-	if not (v is String) or not valid_part_id(v.strip_edges()):
+	var s: Variant = _opt_str(v, MAX_PART_ID_LEN)
+	if s == null or not valid_part_id(s):
 		return null
-	return v.strip_edges()
+	return s
 
 
 static func _clamp_num(v: Variant, lo: float, hi: float, fallback: float) -> float:

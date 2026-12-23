@@ -221,109 +221,6 @@ func set_openness(v: float) -> void:
 	_apply_jaw()
 
 
-## Where each live-face score sits in the 52-score vector a webcam sends: the
-## MediaPipe FaceLandmarker order, `_neutral` first. Left and right are the
-## WEARER's own, which is also what eye_l and eye_r mean here.
-const FACE_SCORES := {
-	"browDownLeft": 1, "browDownRight": 2, "browInnerUp": 3,
-	"browOuterUpLeft": 4, "browOuterUpRight": 5,
-	"eyeBlinkLeft": 9, "eyeBlinkRight": 10,
-	"eyeLookDownLeft": 11, "eyeLookDownRight": 12,
-	"eyeLookInLeft": 13, "eyeLookInRight": 14,
-	"eyeLookOutLeft": 15, "eyeLookOutRight": 16,
-	"eyeLookUpLeft": 17, "eyeLookUpRight": 18,
-	"eyeWideLeft": 21, "eyeWideRight": 22,
-	"jawOpen": 25, "mouthClose": 27,
-	"mouthFrownLeft": 30, "mouthFrownRight": 31, "mouthFunnel": 32,
-	"mouthPucker": 38, "mouthSmileLeft": 44, "mouthSmileRight": 45,
-	"mouthStretchLeft": 46, "mouthStretchRight": 47,
-}
-const FACE_SCORE_COUNT := 52
-## What the wearer's face adds to the current expression ({} = no camera).
-var live_face: Dictionary = {}
-## How far the lids are shut by a blink that is not coming from a camera, 0..1.
-var blink := 0.0
-
-
-## Drives the whole face from one frame of webcam scores (0..255 each): lips,
-## smile, frown, pucker, jaw, lids, gaze and brows. It adds to the expression, so
-## a sad character still smiles when the wearer does. A wrong-sized vector is
-## ignored; an empty one lets go of the face.
-func set_face_weights(weights: PackedByteArray) -> void:
-	if weights.is_empty():
-		if not live_face.is_empty():
-			live_face = {}
-			_apply_expression()
-		return
-	if weights.size() != FACE_SCORE_COUNT:
-		return
-	var s := {}
-	for key in FACE_SCORES:
-		s[key] = weights[FACE_SCORES[key]] / 255.0
-	var smile_l: float = s.mouthSmileLeft
-	var smile_r: float = s.mouthSmileRight
-	var narrow := maxf(s.mouthPucker, s.mouthFunnel)
-	var up: float = maxf(s.browInnerUp, (s.browOuterUpLeft + s.browOuterUpRight) * 0.5)
-	live_face = {
-		"mouth": (smile_l + smile_r) * 0.6 - (s.mouthFrownLeft + s.mouthFrownRight) * 0.7,
-		"mouth_w": 1.0 + (smile_l + smile_r) * 0.12
-				+ (s.mouthStretchLeft + s.mouthStretchRight) * 0.12 - narrow * 0.5,
-		"mouth_skew": (smile_l - smile_r) * 0.9,
-		"brow_l": up * 0.028 - s.browDownLeft * 0.018,
-		"brow_r": up * 0.028 - s.browDownRight * 0.018,
-		"brow_tilt": s.browInnerUp * 12.0 - (s.browDownLeft + s.browDownRight) * 11.0,
-		"eye_l": (1.0 - s.eyeBlinkLeft) * (1.0 + s.eyeWideLeft * 0.3),
-		"eye_r": (1.0 - s.eyeBlinkRight) * (1.0 + s.eyeWideRight * 0.3),
-		"gaze": Vector2(
-				(s.eyeLookOutLeft + s.eyeLookInRight - s.eyeLookInLeft - s.eyeLookOutRight) * 0.5,
-				(s.eyeLookUpLeft + s.eyeLookUpRight - s.eyeLookDownLeft - s.eyeLookDownRight) * 0.5),
-	}
-	openness = clampf((s.jawOpen - s.mouthClose * 0.5) * 1.3, 0.0, 1.0)
-	_apply_expression()
-
-
-## Where the mouth and eyes are in the picture `camera` takes, as the note that
-## CharForgeFaceMap writes into it. {} when the face is turned away, out of the
-## frame, or has no drawn mouth (a beak or a grille).
-func face_in_view(camera: Camera3D) -> Dictionary:
-	var head := rig_ref("head")
-	var line := find_child("Line", true, false) as MeshInstance3D
-	if head == null or line == null or line.mesh == null:
-		return {}
-	var towards := (camera.global_position - head.global_position).normalized()
-	if head.global_basis.z.normalized().dot(towards) < 0.45:
-		return {}
-	var face := {"v": 1, "mouth": _box_in_view(line, camera), "eyes": [],
-			"line": "#" + Color.from_string(config.materials.line, Color.BLACK).to_html(false),
-			"skin": "#" + CharForgePalette.region_color(config, _body_region()).to_html(false)}
-	for key in ["eye_l", "eye_r"]:
-		var eye := rig_ref(key)
-		var sclera := eye.get_node_or_null("Sclera") as MeshInstance3D if eye != null and eye.visible else null
-		if sclera != null:
-			face.eyes.append(_box_in_view(sclera, camera))
-	return face if not CharForgeFaceMap.clean(face).is_empty() else {}
-
-
-## A mesh's box in a picture: [left, top, width, height] as fractions of it.
-func _box_in_view(mesh: MeshInstance3D, camera: Camera3D) -> Array:
-	var view := camera.get_viewport().get_visible_rect().size
-	var aabb := mesh.mesh.get_aabb()
-	var box := Rect2()
-	for i in 8:
-		var at := camera.unproject_position(mesh.global_transform * aabb.get_endpoint(i)) / view
-		box = Rect2(at, Vector2.ZERO) if i == 0 else box.expand(at)
-	return [box.position.x, box.position.y, box.size.x, box.size.y].map(
-			func(v: float) -> float: return snappedf(v, 0.0001))
-
-
-## Shuts the lids by `amount` (0..1) on top of everything else.
-func set_blink(amount: float) -> void:
-	var was := blink
-	blink = clampf(amount, 0.0, 1.0)
-	if blink != was:
-		_apply_expression()
-
-
 ## Replace the rig adjustments and re-pose — NO rebuild, so a slider drag is a
 ## per-frame-cheap edit the host sees live. The stored config carries the
 ## sanitized rig (sparse; `{}` drops the key), exactly what a save persists.
@@ -1457,6 +1354,7 @@ func _ribbon(points: Array, widths: Array) -> ArrayMesh:
 func _build_jaw(head: Node3D, spec: Dictionary, family: String) -> void:
 	var jaw := _anchor(head, "Jaw", Vector3(0, -0.07, 0.02))
 	_refs["jaw"] = jaw
+	var bm := _mat(_body_region())
 	var length := maxf(_muzzle_len(spec), 0.3)
 	match spec.muzzle:
 		"beak":
@@ -1466,12 +1364,17 @@ func _build_jaw(head: Node3D, spec: Dictionary, family: String) -> void:
 		"grille":
 			_m(jaw, "LowerJaw", _box(Vector3(0.15, 0.03, 0.05)), _mat("detail"), Vector3(0, -0.02, 0.115))
 			return
-	# Every other head gets its chin from the mouth itself, see _draw_mouth.
+		"none":
+			pass
+		_:
+			if not _is_v2():
+				_m(jaw, "LowerJaw", _sphere(0.06), bm, Vector3(0, -0.012, 0.06 + 0.05 * length),
+						Vector3.ZERO, Vector3(spec.mwide, 0.45, 0.9 + 0.9 * length))
 	_build_mouth(head, spec)
 
 
-const MOUTH_COLS := 22
-const MOUTH_ROWS := 12
+const MOUTH_COLS := 14
+const MOUTH_ROWS := 10
 ## How proud of the skin the mouth is drawn; clears the facets between samples.
 const MOUTH_LIFT := 0.005
 
@@ -1492,7 +1395,7 @@ func _build_mouth(head: Node3D, spec: Dictionary) -> void:
 	elif spec.muzzle != "none":
 		half_w = 0.045 * clampf(float(spec.mwide), 0.8, 1.3)
 		y = -0.032
-	var span := Vector2(half_w * 2.2, 0.075)
+	var span := Vector2(half_w * 1.45, 0.062)
 	var grid := PackedFloat32Array()
 	for r in range(MOUTH_ROWS + 1):
 		for c in range(MOUTH_COLS + 1):
@@ -1501,30 +1404,12 @@ func _build_mouth(head: Node3D, spec: Dictionary) -> void:
 	var mouth := _anchor(head, "Mouth", Vector3(0, y, 0))
 	_m(mouth, "Line", ArrayMesh.new(), _mat("line"), Vector3.ZERO)
 	_m(mouth, "Tongue", ArrayMesh.new(), _blush_mat, Vector3.ZERO)
-	_m(mouth, "Chin", ArrayMesh.new(), _mat(_mouth_region(spec)), Vector3.ZERO)
 	_refs["mouth"] = mouth
 	_refs["mouth_shape"] = {"y": y, "half_w": half_w, "span": span, "grid": grid,
-			"cat": spec.muzzle not in ["none", "beak", "grille"],
-			"shift": Vector2.ZERO, "scale": Vector2.ONE}
+			"cat": spec.muzzle not in ["none", "beak", "grille"]}
 
 
-## How far back the open lower lip leans per unit it drops. A snout ends just
-## under its mouth, so an open one hangs a jaw there instead of following the
-## skin round and out of sight.
-const JAW_LEAN := 0.55
-
-
-## The coat the lower jaw wears: the same one as the skin around the mouth.
-func _mouth_region(spec: Dictionary) -> String:
-	return "innerMuzzle" if _is_v2() and spec.muzzle not in ["none", "beak", "grille"] \
-			else _body_region()
-
-
-## The face height under a point of the mouth, with the wearer's own mouth
-## adjustment already applied to that point.
 func _mouth_z(shape: Dictionary, x: float, y: float) -> float:
-	x += shape.shift.x
-	y += shape.shift.y
 	var span: Vector2 = shape.span
 	var fx := clampf(inverse_lerp(-span.x, span.x, x), 0.0, 1.0) * MOUTH_COLS
 	var fy := clampf(inverse_lerp(-span.y, span.y * 0.6, y), 0.0, 1.0) * MOUTH_ROWS
@@ -1542,43 +1427,30 @@ func _draw_mouth() -> void:
 	if mouth == null:
 		return
 	var shape: Dictionary = _refs["mouth_shape"]
-	var curve: float = clampf(float(_expr("mouth", 0.0)) + float(live_face.get("mouth", 0.0)), -1.2, 1.2)
+	var curve: float = _expr("mouth", 0.0)
 	var wave: float = _expr("mouth_wave", 0.0)
-	var skew: float = float(_expr("mouth_skew", 0.0)) + float(live_face.get("mouth_skew", 0.0))
-	var half_w: float = shape.half_w * clampf(
-			float(_expr("mouth_w", 1.0)) * float(live_face.get("mouth_w", 1.0)), 0.35, 1.45) \
-			* shape.scale.x
-	var tall: float = shape.scale.y
+	var skew: float = _expr("mouth_skew", 0.0)
+	var half_w: float = shape.half_w * float(_expr("mouth_w", 1.0))
 	var open := clampf(openness * 0.9 + float(_expr("jaw_base", 0.0)) * 0.55, 0.0, 1.0)
 	var thick := 0.0075
 	var steps := 18
 	var top: Array = []
 	var low: Array = []
 	var tongue: Array = []
-	var chin := [[], [], []]
-	var hang := 0.0
 	for i in range(steps + 1):
 		var u := lerpf(-1.0, 1.0, float(i) / steps)
 		var x := u * half_w
-		var y := (curve * 0.017 * (absf(u) ** 1.8 - 0.45) + skew * 0.012 * u
-				+ wave * 0.005 * sin(u * 9.0)) * tall
+		var y := curve * 0.017 * (absf(u) ** 1.8 - 0.45) + skew * 0.012 * u + wave * 0.005 * sin(u * 9.0)
 		if bool(shape.cat) and curve > -0.2 and wave == 0.0:
 			# The little dip under the nose that makes an animal mouth.
 			y += 0.006 * exp(-pow(u / 0.2, 2.0)) * (1.0 - open)
 		var round_off := sqrt(maxf(1.0 - u * u, 0.0))
-		var drop := (thick * (0.45 + 0.55 * round_off) + open * 0.046 * round_off) * tall
-		var y_low := y - drop
-		var z := _mouth_z(shape, x, y) + MOUTH_LIFT
-		var skin := _mouth_z(shape, x, y_low) + MOUTH_LIFT
-		var z_low := maxf(skin, z - (drop + 0.004) * JAW_LEAN)
-		hang = maxf(hang, z_low - skin)
-		top.append(Vector3(x, y, z))
-		low.append(Vector3(x, y_low, z_low))
-		var y_t := y_low + open * 0.02 * round_off * tall
-		tongue.append(Vector3(x * 0.72, y_t, lerpf(z_low, z, (y_t - y_low) / maxf(drop, 0.0001)) + 0.003))
-		chin[0].append(Vector3(x * 1.06, y_low - 0.013 * round_off, z_low - 0.004))
-		chin[1].append(Vector3(x * 1.02, y_low - 0.016 * round_off, z_low - 0.045))
-		chin[2].append(Vector3(x, y + 0.004, z - 0.09))
+		var drop := thick * (0.45 + 0.55 * round_off) + open * 0.046 * round_off
+		var y_low := maxf(y - drop, -shape.span.y)
+		top.append(Vector3(x, y, _mouth_z(shape, x, y) + MOUTH_LIFT))
+		low.append(Vector3(x, y_low, _mouth_z(shape, x, y_low) + MOUTH_LIFT))
+		var y_t := maxf(y_low + open * 0.02 * round_off, y_low)
+		tongue.append(Vector3(x * 0.72, y_t, _mouth_z(shape, x * 0.72, y_t) + MOUTH_LIFT + 0.002))
 	(mouth.get_node("Line") as MeshInstance3D).mesh = _strip(low, top)
 	var tongue_mesh := mouth.get_node("Tongue") as MeshInstance3D
 	tongue_mesh.visible = open > 0.22
@@ -1587,20 +1459,8 @@ func _draw_mouth() -> void:
 		for i in range(steps + 1):
 			var x2: float = tongue[i].x
 			var y2: float = lerpf(low[i].y, tongue[i].y, 0.12)
-			under.append(Vector3(x2, y2, lerpf(low[i].z, tongue[i].z, 0.12) + 0.003))
+			under.append(Vector3(x2, y2, _mouth_z(shape, x2, y2) + MOUTH_LIFT + 0.002))
 		tongue_mesh.mesh = _strip(under, tongue)
-	var chin_mesh := mouth.get_node("Chin") as MeshInstance3D
-	chin_mesh.visible = hang > 0.004
-	if chin_mesh.visible:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var upper: Array = low
-		for row in chin:
-			for i in range(steps):
-				CharForgeLoft.quad(st, Vector2.ZERO, Color.WHITE, row[i], row[i + 1], upper[i + 1], upper[i])
-			upper = row
-		st.generate_normals()
-		chin_mesh.mesh = st.commit()
 
 
 ## Surface between two left-to-right point rows, subdivided so it follows the
@@ -2506,10 +2366,9 @@ func _apply_expression() -> void:
 			n.position = _rig_base[joint].pos
 			n.scale = _rig_base[joint].scale
 	var eye_open: float = _expr("eye_open", 1.0)
-	var lids := 1.0 - blink
-	var eye_l_open: float = float(_expr("eye_l", eye_open)) * lids * float(live_face.get("eye_l", 1.0))
-	var eye_r_open: float = float(_expr("eye_r", eye_open)) * lids * float(live_face.get("eye_r", 1.0))
-	var brow_tilt: float = float(_expr("brow_tilt", 0.0)) + float(live_face.get("brow_tilt", 0.0))
+	var eye_l_open: float = _expr("eye_l", eye_open)
+	var eye_r_open: float = _expr("eye_r", eye_open)
+	var brow_tilt: float = _expr("brow_tilt", 0.0)
 	var brow_raise: float = _expr("brow_raise", 0.0)
 	var brow_asym: bool = _expr("brow_asym", false)
 	var ear_pitch: float = _expr("ear_pitch", 0.0)
@@ -2519,7 +2378,7 @@ func _apply_expression() -> void:
 	var eye_r: Node3D = _refs.get("eye_r")
 	if eye_l != null and eye_l == eye_r:
 		# Visor: one node expresses for both eyes.
-		eye_l.scale.y = clampf(minf(eye_open, maxf(eye_l_open, eye_r_open)), 0.05, 1.6)
+		eye_l.scale.y = clampf(eye_open, 0.05, 1.6)
 	else:
 		if eye_l != null:
 			eye_l.scale.y = clampf(eye_l_open, 0.05, 1.6)
@@ -2531,10 +2390,10 @@ func _apply_expression() -> void:
 	if brow_l != null:
 		# At +X the inner end is the -X one, so "inner ends up" is a NEGATIVE turn.
 		brow_l.rotation_degrees.z = -brow_tilt
-		brow_l.position.y += brow_raise + float(live_face.get("brow_l", 0.0))
+		brow_l.position.y += brow_raise
 	if brow_r != null:
 		brow_r.rotation_degrees.z = brow_tilt
-		brow_r.position.y += brow_raise + (0.02 if brow_asym else 0.0) + float(live_face.get("brow_r", 0.0))
+		brow_r.position.y += brow_raise + (0.02 if brow_asym else 0.0)
 		if brow_asym:
 			brow_r.rotation_degrees.z = brow_tilt - 10.0
 
@@ -2562,28 +2421,8 @@ func _apply_expression() -> void:
 			lid.rotation_degrees.z = float(_expr("lid_tilt", 0.0)) * (-1.0 if lid_key == "lid_l" else 1.0)
 
 	_apply_rig()
-	_apply_gaze(live_face.get("gaze", Vector2.ZERO))
 	_apply_shut_eyes(eye_l_open, eye_r_open)
 	_apply_jaw()
-
-
-## Looks to the wearer's left (+x) and up (+y), -1..1. The pupil slides further
-## than the iris, which nearly fills the eye and would poke out of it.
-func _apply_gaze(gaze: Vector2) -> void:
-	for key in ["eye_l", "eye_r"]:
-		var eye: Node3D = _refs.get(key)
-		var sclera: MeshInstance3D = eye.get_node_or_null("Sclera") if eye != null else null
-		if sclera == null:
-			continue
-		var reach := gaze.clamp(-Vector2.ONE, Vector2.ONE) * (sclera.mesh as SphereMesh).radius
-		for row in [["Iris", 0.1], ["Pupil", 0.27], ["Highlight", 0.1], ["Glint", 0.1]]:
-			var layer: Node3D = eye.get_node_or_null(row[0])
-			if layer == null:
-				continue
-			if not layer.has_meta("home"):
-				layer.set_meta("home", layer.position)
-			var home: Vector3 = layer.get_meta("home")
-			layer.position = home + Vector3(reach.x, reach.y, 0.0) * float(row[1])
 
 
 ## Below this openness an eye is drawn as a closed-eye arc instead of a squashed
@@ -2619,17 +2458,11 @@ func _apply_jaw() -> void:
 	lip_sync.bind_jaw_node(jaw)
 	lip_sync.expression_jaw_base = clampf(float(_expr("jaw_base", 0.0)), 0.0, 1.0)
 	lip_sync.set_openness(openness)
-	if jaw.has_node("LowerBeak"):
-		# A beak is hinged at its root; the full swing of a chin tears it off.
-		jaw.rotation_degrees.x *= 0.45
 	var mouth: Node3D = _refs.get("mouth")
 	if mouth != null:
 		# The jaw joint carries the user's mouth adjustments, so the drawn mouth
 		# follows it: moved with it, and sized about its own centre.
 		var base: Dictionary = _rig_base.get("jaw", {"pos": jaw.position, "scale": Vector3.ONE})
-		var shape: Dictionary = _refs["mouth_shape"]
-		var moved: Vector3 = jaw.position - base.pos
-		shape.shift = Vector2(moved.x, moved.y)
-		shape.scale = Vector2(jaw.scale.x, jaw.scale.y)
-		mouth.position = Vector3(0, float(shape.y), 0) + moved
+		mouth.position = Vector3(0, float(_refs["mouth_shape"].y), 0) + (jaw.position - base.pos)
+		mouth.scale = Vector3(jaw.scale.x, jaw.scale.y, 1.0)
 		_draw_mouth()

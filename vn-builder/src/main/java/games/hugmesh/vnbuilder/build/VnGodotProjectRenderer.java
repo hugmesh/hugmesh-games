@@ -277,9 +277,6 @@ public class VnGodotProjectRenderer {
         copyClasspath("godot-template/scenes/main.tscn", dst.resolve("scenes/main.tscn"));
         copyClasspath("godot-template/scripts/scene_player.gd", dst.resolve("scripts/scene_player.gd"));
         copyClasspath("godot-template/scripts/text_box.gd", dst.resolve("scripts/text_box.gd"));
-        copyClasspath("godot-template/scripts/face_map.gd", dst.resolve("scripts/face_map.gd"));
-        copyClasspath("godot-template/shaders/talking_plate.gdshader",
-                dst.resolve("shaders/talking_plate.gdshader"));
         copyClasspath("godot-template/hugmesh_bridge.gdextension", dst.resolve("hugmesh_bridge.gdextension"));
         copyBridgeBinaries(dst.resolve("bin"));
     }

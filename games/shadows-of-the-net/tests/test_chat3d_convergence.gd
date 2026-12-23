@@ -24,7 +24,7 @@ extends "res://tests/test_case.gd"
 # that a future "tidy-up" of the mirror has to disagree with the server in
 # writing.
 
-const RoomAvatar := preload("res://scripts/room_avatar.gd")
+const CharacterAssembler := preload("res://scripts/character_assembler.gd")
 const MediaSurfaces := preload("res://scripts/media_surfaces.gd")
 const CHAT3D := preload("res://scripts/chat3d_bridge.gd")
 
@@ -35,7 +35,7 @@ func suite_name() -> String:
 
 ## See test_case.plan() — pinned so an aborted suite cannot report green.
 func plan() -> int:
-	return 99
+	return 102
 
 
 func run() -> void:
@@ -64,10 +64,10 @@ func _default_materials_match_the_server() -> void:
 		"fur": "#8b5a2b", "accent": "#d2b48c", "detail": "#4a3728",
 		"line": "#2f2f2f", "iris": "#00bcd4", "skin": "#ffdbac", "hair": "#563d2d",
 	}
-	eq(Char3DConfig.DEFAULT_MATERIALS, authority,
+	eq(CharacterAssembler.DEFAULT_MATERIALS, authority,
 			"DEFAULT_MATERIALS is byte-identical to Char3DConfigValidator's")
 	# An unset region resolves through the same table.
-	var cfg: Dictionary = RoomAvatar.parse_config({"head": {"family": "canid"}})
+	var cfg: Dictionary = CharacterAssembler.parse_config({"head": {"family": "canid"}})
 	eq(cfg["materials"]["iris"], "#00bcd4", "an unset region falls back to the canonical hex")
 
 
@@ -79,11 +79,11 @@ func _default_materials_match_the_server() -> void:
 # must not invent its own derivation either.
 
 func _extended_regions_are_accepted_and_derived() -> void:
-	eq(Array(Char3DConfig.EXTENDED_MATERIAL_REGIONS),
+	eq(Array(CharacterAssembler.EXTENDED_MATERIAL_REGIONS),
 			["innerMuzzle", "socks", "innerEar", "tailTip"],
 			"the four extended regions are declared, in the server's order")
 
-	var kemono: Dictionary = RoomAvatar.parse_config({
+	var kemono: Dictionary = CharacterAssembler.parse_config({
 		"schemaVersion": 1, "head": {"family": "canid"}, "style": "toon",
 		"materials": {
 			"fur": "#101010", "accent": "#202020", "skin": "#303030",
@@ -100,31 +100,31 @@ func _extended_regions_are_accepted_and_derived() -> void:
 
 	# ABSENT means DERIVE — never store a guessed value (that would freeze this
 	# room's derivation into a config that round-trips back to the BFF).
-	var plain: Dictionary = RoomAvatar.parse_config({
+	var plain: Dictionary = CharacterAssembler.parse_config({
 		"head": {"family": "canid"},
 		"materials": {"fur": "#804020", "accent": "#204080", "skin": "#408020"},
 	})
 	for region in ["innerMuzzle", "socks", "innerEar", "tailTip"]:
 		not_ok(plain["materials"].has(region),
 				"an absent %s stays absent (derive, don't freeze)" % region)
-	eq(CharForgePalette.region_color(plain, "socks"),
+	eq(CharacterAssembler.region_color(plain, "socks"),
 			Color.from_string("#204080", Color.BLACK), "socks derives from accent")
-	eq(CharForgePalette.region_color(plain, "tailTip"),
+	eq(CharacterAssembler.region_color(plain, "tailTip"),
 			Color.from_string("#204080", Color.BLACK), "tailTip derives from accent")
-	eq(CharForgePalette.region_color(plain, "innerEar"),
+	eq(CharacterAssembler.region_color(plain, "innerEar"),
 			Color.from_string("#408020", Color.BLACK), "innerEar derives from skin")
-	eq(CharForgePalette.region_color(plain, "innerMuzzle"),
+	eq(CharacterAssembler.region_color(plain, "innerMuzzle"),
 			Color.from_string("#804020", Color.BLACK).lightened(
-					CharForgePalette.INNER_MUZZLE_LIGHTEN),
+					CharacterAssembler.INNER_MUZZLE_LIGHTEN),
 			"innerMuzzle derives from fur, lightened")
 	# An explicit value beats the derivation.
-	eq(CharForgePalette.region_color(kemono, "socks"),
+	eq(CharacterAssembler.region_color(kemono, "socks"),
 			Color.from_string("#ddeeff", Color.BLACK), "an explicit extended hex wins")
 
 
 ## The regions are not just parsed — the rig paints geometry with them.
 func _extended_regions_reach_the_rig() -> void:
-	var rig: Node3D = RoomAvatar.new()
+	var rig: Node3D = CharacterAssembler.new()
 	tree.root.add_child(rig)
 	rig.call("assemble", {
 		"schemaVersion": 1, "style": "toon",
@@ -135,16 +135,28 @@ func _extended_regions_reach_the_rig() -> void:
 			"innerEar": "#00ff00", "tailTip": "#ff00ff", "innerMuzzle": "#ffff00",
 		},
 	})
-	var forge: CharacterAssembler = rig.get("rig")
-	var painted := {}
-	for mesh in forge.find_children("*", "MeshInstance3D", true, false):
-		painted[(mesh as MeshInstance3D).material_override] = true
-	for region in ["innerMuzzle", "innerEar", "tailTip"]:
-		var hex: String = forge.config["materials"][region]
-		eq(CharForgePalette.region_color(forge.config, region), Color.from_string(hex, Color.BLACK),
-				"the rig resolves the supplied %s" % region)
-	for region in ["innerEar", "tailTip"]:
-		ok(painted.has(forge.call("_mat", region)), "a mesh is painted with materials.%s" % region)
+	var mats: Dictionary = rig.get("_materials")
+	eq(mats.size(), CharacterAssembler.ALL_MATERIAL_REGIONS.size(),
+			"the rig builds a material for every canonical AND extended region")
+
+	var jaw_mesh := rig.find_child("JawMesh", true, false) as MeshInstance3D
+	ok(jaw_mesh != null, "the rig has a jaw mesh")
+	if jaw_mesh != null:
+		eq((jaw_mesh.material_override as StandardMaterial3D).albedo_color,
+				Color.from_string("#ffff00", Color.BLACK),
+				"the jaw wedge is painted with materials.innerMuzzle")
+	var inner_ear := rig.find_child("InnerEar", true, false) as MeshInstance3D
+	ok(inner_ear != null, "a canid's ears carry an inner-ear block")
+	if inner_ear != null:
+		eq((inner_ear.material_override as StandardMaterial3D).albedo_color,
+				Color.from_string("#00ff00", Color.BLACK),
+				"the inner-ear block is painted with materials.innerEar")
+	var tail_tip := rig.find_child("TailTip", true, false) as MeshInstance3D
+	ok(tail_tip != null, "a tailed character carries a tail tip")
+	if tail_tip != null:
+		eq((tail_tip.material_override as StandardMaterial3D).albedo_color,
+				Color.from_string("#ff00ff", Color.BLACK),
+				"the tail tip is painted with materials.tailTip")
 	tree.root.remove_child(rig)
 	rig.free()
 
@@ -152,21 +164,23 @@ func _extended_regions_reach_the_rig() -> void:
 # ── 8. HEX RANGE + snoutLength DEFAULT ───────────────────────────────────────
 
 func _hex_range_and_snout_default_match_the_server() -> void:
+	eq(CharacterAssembler.HEX_PATTERN, "^#[0-9a-fA-F]{3,8}$",
+			"the hex pattern is the server's literal")
 	# The narrow 3/4/6/8 regex this copy used to carry silently dropped valid
 	# stored colours back to the default.
 	for hex in ["#abc", "#abcd", "#abcde", "#abcdef", "#abcdef01"]:
-		ok(Char3DConfig.valid_hex(hex), "%s is accepted (server range 3..8)" % hex)
+		ok(CharacterAssembler.valid_hex(hex), "%s is accepted (server range 3..8)" % hex)
 	for bad in ["#ab", "#abcdef012", "abcdef", "#ghijkl", "#fff\n"]:
-		not_ok(Char3DConfig.valid_hex(bad), "%s is rejected" % bad.strip_escapes())
+		not_ok(CharacterAssembler.valid_hex(bad), "%s is rejected" % bad.strip_escapes())
 
 	# snoutLength defaults FLAT to 0.5 — not to a family bias. A lapine used to
 	# default to 0.3 here and 0.5 everywhere else, so the same definition grew a
 	# different muzzle in the room than in the maker.
-	var lapine: Dictionary = RoomAvatar.parse_config({"head": {"family": "lapine"}})
+	var lapine: Dictionary = CharacterAssembler.parse_config({"head": {"family": "lapine"}})
 	almost(lapine["head"]["snoutLength"], 0.5, "an absent snoutLength defaults to 0.5")
-	var equine: Dictionary = RoomAvatar.parse_config({"head": {"family": "equine"}})
+	var equine: Dictionary = CharacterAssembler.parse_config({"head": {"family": "equine"}})
 	almost(equine["head"]["snoutLength"], 0.5, "…for every family, not just some")
-	var explicit: Dictionary = RoomAvatar.parse_config(
+	var explicit: Dictionary = CharacterAssembler.parse_config(
 			{"head": {"family": "lapine", "snoutLength": 0.8}})
 	almost(explicit["head"]["snoutLength"], 0.8, "an explicit snoutLength is still honoured")
 
@@ -178,14 +192,14 @@ func _hex_range_and_snout_default_match_the_server() -> void:
 # when its wearer tries to save.
 
 func _bounded_patterns_match_the_server() -> void:
-	eq(Char3DConfig.PART_ID_PATTERN, "^[A-Za-z0-9_-]{1,64}$",
+	eq(CharacterAssembler.PART_ID_PATTERN, "^[A-Za-z0-9_-]{1,64}$",
 			"PART_ID_PATTERN is the server's literal")
-	eq(Char3DConfig.SHORT_STR_PATTERN, "^[A-Za-z0-9 _-]{1,40}$",
+	eq(CharacterAssembler.SHORT_STR_PATTERN, "^[A-Za-z0-9 _-]{1,40}$",
 			"SHORT_STR_PATTERN is the server's literal")
-	eq(Char3DConfig.KEY_PATTERN, "^[a-z0-9_-]{1,40}$",
+	eq(CharacterAssembler.KEY_PATTERN, "^[a-z0-9_-]{1,40}$",
 			"KEY_PATTERN is the server's literal")
 
-	var cfg: Dictionary = RoomAvatar.parse_config({
+	var cfg: Dictionary = CharacterAssembler.parse_config({
 		"head": {"family": "canid", "variant": "Snow Coat", "earStyle": "pointed",
 				"hornStyle": "curved horns!"},
 		"parts": {"tail": "fluff", "wings": "bad id", "ears": "ears/../etc",
@@ -198,13 +212,13 @@ func _bounded_patterns_match_the_server() -> void:
 	eq(cfg["head"]["variant"], "Snow Coat", "a well-formed variant survives")
 	eq(cfg["head"]["earStyle"], "pointed", "a well-formed earStyle survives")
 	eq(cfg["head"]["hornStyle"], null, "a hornStyle with punctuation is dropped")
-	var newline: Dictionary = RoomAvatar.parse_config(
+	var newline: Dictionary = CharacterAssembler.parse_config(
 			{"head": {"family": "canid", "variant": "ok\nsmuggled"}})
 	eq(newline["head"]["variant"], "", "a variant with an embedded newline is unset")
-	not_ok(Char3DConfig.valid_short_str("a".repeat(41)),
+	not_ok(CharacterAssembler.valid_short_str("a".repeat(41)),
 			"a 41-character short string is rejected")
-	ok(Char3DConfig.valid_key("tail_1"), "a lower-slug key is accepted")
-	not_ok(Char3DConfig.valid_key("Tail"), "an upper-case key is rejected")
+	ok(CharacterAssembler.valid_key("tail_1"), "a lower-slug key is accepted")
+	not_ok(CharacterAssembler.valid_key("Tail"), "an upper-case key is rejected")
 
 
 ## Display names: control / bidi-override / invisible code points STRIPPED. The
@@ -212,23 +226,23 @@ func _bounded_patterns_match_the_server() -> void:
 ## an unfiltered one visually rewrites a NEIGHBOUR's handle and there is no
 ## moderation seam on this surface.
 func _display_names_are_sanitised() -> void:
-	ok(Char3DConfig.is_forbidden_name_char(0x202E), "U+202E RTL OVERRIDE is forbidden")
-	ok(Char3DConfig.is_forbidden_name_char(0x200B), "U+200B ZERO WIDTH SPACE is forbidden")
-	ok(Char3DConfig.is_forbidden_name_char(0x2069), "U+2069 POP ISOLATE is forbidden")
-	ok(Char3DConfig.is_forbidden_name_char(0x0009), "TAB is forbidden")
-	ok(Char3DConfig.is_forbidden_name_char(0x2028), "U+2028 LINE SEPARATOR is forbidden")
-	not_ok(Char3DConfig.is_forbidden_name_char(0x0041), "'A' is allowed")
-	not_ok(Char3DConfig.is_forbidden_name_char(0x1F600), "an emoji is allowed")
+	ok(CharacterAssembler.is_forbidden_name_char(0x202E), "U+202E RTL OVERRIDE is forbidden")
+	ok(CharacterAssembler.is_forbidden_name_char(0x200B), "U+200B ZERO WIDTH SPACE is forbidden")
+	ok(CharacterAssembler.is_forbidden_name_char(0x2069), "U+2069 POP ISOLATE is forbidden")
+	ok(CharacterAssembler.is_forbidden_name_char(0x0009), "TAB is forbidden")
+	ok(CharacterAssembler.is_forbidden_name_char(0x2028), "U+2028 LINE SEPARATOR is forbidden")
+	not_ok(CharacterAssembler.is_forbidden_name_char(0x0041), "'A' is allowed")
+	not_ok(CharacterAssembler.is_forbidden_name_char(0x1F600), "an emoji is allowed")
 
-	eq(RoomAvatar.display_name("Ali\u202Ece"), "Alice",
+	eq(CharacterAssembler.display_name("Ali\u202Ece"), "Alice",
 			"a bidi override is stripped out of a name")
-	eq(RoomAvatar.display_name("  spaced  "), "spaced", "edges are trimmed")
-	eq(RoomAvatar.display_name("\u200B\u200B"), "",
+	eq(CharacterAssembler.display_name("  spaced  "), "spaced", "edges are trimmed")
+	eq(CharacterAssembler.display_name("\u200B\u200B"), "",
 			"a name made only of invisibles collapses to empty")
-	eq(RoomAvatar.display_name(null), "", "a non-string name is empty")
-	eq(RoomAvatar.display_name("n".repeat(200)).length(), 120,
+	eq(CharacterAssembler.display_name(null), "", "a non-string name is empty")
+	eq(CharacterAssembler.display_name("n".repeat(200)).length(), 120,
 			"a name is capped at the server's 120")
-	var cfg: Dictionary = RoomAvatar.parse_config({"name": "Bo\u202Eb"})
+	var cfg: Dictionary = CharacterAssembler.parse_config({"name": "Bo\u202Eb"})
 	eq(cfg["name"], "Bob", "parse_config sanitises the config's own name")
 
 
@@ -391,7 +405,7 @@ func _billboard_avatars_are_representable() -> void:
 
 	# Switching back to a forge character restores the rig.
 	bridge.call("_dispatch", "avatar", ["@vn:example.org",
-			JSON.stringify(RoomAvatar.random_config(7)), "forge", null, "Sam"])
+			JSON.stringify(CharacterAssembler.random_config(7)), "forge", null, "Sam"])
 	not_ok((entry["billboard"] as MeshInstance3D).visible,
 			"switching to forge mode hides the billboard again")
 	ok((entry["rig"] as Node3D).visible, "…and shows the rig")

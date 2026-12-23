@@ -300,12 +300,7 @@ func _snapshot(w: int, h: int) -> String:
 		return ""
 	img.convert(Image.FORMAT_RGBA8)
 	img.resize(clampi(w, 16, 2048), clampi(h, 16, 2048), Image.INTERPOLATE_LANCZOS)
-	var png := img.save_png_to_buffer()
-	var face := assembler.face_in_view(_snap_camera) if assembler.is_visible_in_tree() else {}
-	if not face.is_empty():
-		face.skin = CharForgeFaceMap.skin_between(face.eyes, img, face.skin)
-		png = CharForgeFaceMap.write(png, face)
-	return Marshalls.raw_to_base64(png)
+	return Marshalls.raw_to_base64(img.save_png_to_buffer())
 
 
 # =============================================================================

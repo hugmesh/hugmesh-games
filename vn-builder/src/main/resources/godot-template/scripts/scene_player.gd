@@ -31,15 +31,6 @@ const DATA_PATH := "res://acts/{act_slug}/scenes_data.json"
 # stays crisp when the camera dollies in. Bitmap formats ignore this.
 const SVG_RENDER_SCALE := 2.0
 
-# Pictures from the character makers note where the mouth is; see face_map.gd.
-const FaceMap := preload("res://scripts/face_map.gd")
-
-# How long a speaker's mouth moves for a line: roughly reading speed.
-const TALK_SECONDS_PER_CHARACTER := 0.05
-const TALK_SECONDS_MAX := 6.0
-# A portrait whose mouth is unknown bobs a little instead.
-const TALK_BOB := 0.03
-
 var scenes_by_id: Dictionary = {}
 var characters: Dictionary = {}
 var backgrounds: Dictionary = {}
@@ -49,18 +40,12 @@ var current_line_index: int = 0
 # res:// asset path -> decoded ImageTexture, so a portrait/background that
 # recurs across lines/scenes is only decoded once.
 var _texture_cache: Dictionary = {}
-# res:// asset path -> face note ({} when the picture has none).
-var _faces: Dictionary = {}
-var _talk_left := 0.0
-var _talk_clock := 0.0
-var _portrait_home := Vector3.ZERO
 
 @onready var text_box: Panel = $UI/TextBox
 @onready var background_node: MeshInstance3D = $BackgroundCube
 @onready var foreground_node: MeshInstance3D = $Foreground
 
 func _ready() -> void:
-    _portrait_home = foreground_node.position
     var act_slug := _detect_act_slug()
     var path := DATA_PATH.replace("{act_slug}", act_slug)
     var fp := FileAccess.open(path, FileAccess.READ)
@@ -133,7 +118,6 @@ func _render_current_line() -> void:
     var speaker: String = char_data.get("display_name", "")
     var text: String = line.get("text", "")
     _apply_portrait(_string_or_empty(char_data.get("portrait_path", "")))
-    _talk_left = minf(text.length() * TALK_SECONDS_PER_CHARACTER, TALK_SECONDS_MAX)
     if text_box.has_method("show_line"):
         text_box.show_line(speaker, text, line.get("choices", []))
 
@@ -146,33 +130,8 @@ func _apply_portrait(res_path: String) -> void:
         return
     if foreground_node.mesh == null:
         foreground_node.mesh = QuadMesh.new()
-    # As tall as the node in main.tscn, as wide as the picture asks.
-    var aspect := float(tex.get_width()) / maxf(tex.get_height(), 1.0)
-    (foreground_node.mesh as QuadMesh).size = Vector2(aspect, 1.0)
-    var mat := _unshaded_material(tex, true)
-    var face: Dictionary = _faces.get(res_path, {})
-    if not face.is_empty():
-        mat.next_pass = FaceMap.overlay(face, tex)
-    foreground_node.material_override = mat
+    foreground_node.material_override = _unshaded_material(tex, true)
     foreground_node.visible = true
-
-# The speaker's mouth opens and shuts while their line is fresh, then rests.
-func _process(delta: float) -> void:
-    if not foreground_node.visible or foreground_node.material_override == null:
-        return
-    _talk_left = maxf(_talk_left - delta, 0.0)
-    _talk_clock += delta
-    var openness := 0.0
-    if _talk_left > 0.0:
-        # Two beats that do not line up read as syllables, not as a metronome.
-        openness = absf(sin(_talk_clock * 11.0)) * (0.55 + 0.45 * sin(_talk_clock * 4.3))
-    var face := (foreground_node.material_override as StandardMaterial3D).next_pass as ShaderMaterial
-    if face != null:
-        face.set_shader_parameter("openness", openness)
-        face.set_shader_parameter("blink", 1.0 if fmod(_talk_clock, 4.1) < 0.13 else 0.0)
-        foreground_node.position = _portrait_home
-    else:
-        foreground_node.position = _portrait_home + Vector3(0, TALK_BOB * openness, 0)
 
 # Decode a runtime-loaded, NON-imported asset into an ImageTexture.
 #
@@ -212,7 +171,6 @@ func _load_texture(res_path: String) -> Texture2D:
             err = img.load_svg_from_buffer(bytes, SVG_RENDER_SCALE)
         "png":
             err = img.load_png_from_buffer(bytes)
-            _faces[res_path] = FaceMap.read(bytes)
         "jpg", "jpeg":
             err = img.load_jpg_from_buffer(bytes)
         "webp":
@@ -233,7 +191,6 @@ func _unshaded_material(tex: Texture2D, transparent: bool) -> StandardMaterial3D
     var mat := StandardMaterial3D.new()
     mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     mat.albedo_texture = tex
-    mat.texture_repeat = false  # or the feet show as a line above the head
     mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     if transparent:
         mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -246,20 +203,13 @@ func _string_or_empty(value) -> String:
         return ""
     return str(value)
 
-# A tap, a click, Space or Enter goes to the next line. "Unhandled", so a press
-# on a choice button does not also skip a line; a line that offers choices waits
-# for one of them.
-func _unhandled_input(event: InputEvent) -> void:
-    var tapped: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
-    var typed: bool = event is InputEventKey and event.pressed and not event.echo \
-            and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]
-    if not tapped and not typed:
+func _input(event: InputEvent) -> void:
+    if not (event is InputEventKey) or not event.pressed:
         return
-    var lines: Array = scenes_by_id.get(current_scene_id, {}).get("lines", [])
-    if current_line_index + 1 >= lines.size() or not lines[current_line_index].get("choices", []).is_empty():
-        return
-    current_line_index += 1
-    _render_current_line()
+    var key := event as InputEventKey
+    if key.keycode == KEY_SPACE or key.keycode == KEY_ENTER:
+        current_line_index += 1
+        _render_current_line()
 
 func choose(target_scene_id: String) -> void:
     if scenes_by_id.has(target_scene_id):
