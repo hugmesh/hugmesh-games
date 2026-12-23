@@ -52,10 +52,6 @@ signal mounted(kind: String, entry: Dictionary, root: Node3D)
 ## Emitted when nothing could be mounted; the procedural avatar stays visible.
 signal mount_failed(entry: Dictionary, reason: String)
 
-## True while the model on stage still wears its own MToon materials. The studio
-## dims its ambient light for those (see CharForgeVrmIngest.isolate_mtoon).
-var wears_mtoon := false
-
 ## Name of the node the loaded mesh is parented under (one per assembler).
 const MOUNT_NODE_NAME := "PackMesh"
 
@@ -274,7 +270,6 @@ static func find_viseme_mesh(root: Node) -> MeshInstance3D:
 ## Removes any mounted mesh and un-hides the procedural rig. Safe to call when
 ## nothing is mounted.
 func clear() -> void:
-	wears_mtoon = false
 	if _root != null and is_instance_valid(_root):
 		_root.get_parent().remove_child(_root)
 		_root.queue_free()
@@ -397,7 +392,6 @@ func mount(kind: String, entry: Dictionary) -> Node3D:
 	else:
 		_mount_avatar(root)
 
-	wears_mtoon = CharForgeVrmIngest.isolate_mtoon(root) > 0
 	_root = root
 	current_key = String(entry.get("key", ""))
 	_bind_lip_sync(root, entry)
@@ -440,13 +434,6 @@ func import_bytes(bytes: PackedByteArray, file_name: String) -> Dictionary:
 		return {"ok": false, "reason": "could not parse %s as %s"
 				% [file_name, "VRM" if is_vrm else "glTF"]}
 
-	# A file can parse and still hold nothing to look at (an animation library is
-	# the common case). Mounting it would hide the character, show an empty stage
-	# and report success.
-	if not _has_visible_mesh(root):
-		root.free()
-		return {"ok": false, "reason": "%s has no visible model in it" % file_name}
-
 	var license := CharForgeVrmIngest.read_license(root)
 	var entry := {
 		"basis": CharForgeRegistry.BASIS_MESH,
@@ -477,7 +464,6 @@ func import_bytes(bytes: PackedByteArray, file_name: String) -> Dictionary:
 	assembler.add_child(root)
 	_height_scale = height_scale(measure_height(root), target)
 	root.scale = Vector3.ONE * _height_scale
-	wears_mtoon = CharForgeVrmIngest.isolate_mtoon(root) > 0
 	_mount_avatar(root)
 	_root = root
 	current_key = String(entry.key)
@@ -490,15 +476,6 @@ func import_bytes(bytes: PackedByteArray, file_name: String) -> Dictionary:
 	report["fileName"] = file_name
 	report["bytes"] = bytes.size()
 	return report
-
-
-static func _has_visible_mesh(root: Node) -> bool:
-	for node in _walk(root):
-		if node is MeshInstance3D and (node as MeshInstance3D).visible:
-			var mesh := (node as MeshInstance3D).mesh
-			if mesh != null and mesh.get_surface_count() > 0:
-				return true
-	return false
 
 
 ## What actually happened on the last mount — the honest capability note the UI

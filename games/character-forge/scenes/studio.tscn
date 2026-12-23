@@ -4,9 +4,9 @@
 
 [sub_resource type="Environment" id="Environment_studio"]
 background_mode = 1
-background_color = Color(0.13, 0.12, 0.2, 1)
+background_color = Color(0.055, 0.05, 0.09, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.62, 0.6, 0.72, 1)
+ambient_light_color = Color(0.45, 0.42, 0.6, 1)
 ambient_light_energy = 0.7
 tonemap_mode = 2
 
@@ -27,17 +27,15 @@ script = ExtResource("1")
 environment = SubResource("Environment_studio")
 
 [node name="KeyLight" type="DirectionalLight3D" parent="."]
-light_energy = 1.0
+light_energy = 1.25
 shadow_enabled = true
 
 [node name="FillLight" type="OmniLight3D" parent="."]
-light_cull_mask = 4294967293
 light_energy = 0.55
 omni_range = 8.0
 light_color = Color(0.7, 0.75, 1, 1)
 
 [node name="RimLight" type="OmniLight3D" parent="."]
-light_cull_mask = 4294967293
 light_energy = 0.8
 omni_range = 8.0
 light_color = Color(0.55, 0.4, 1, 1)
@@ -57,5 +55,5 @@ surface_material_override/0 = SubResource("StandardMaterial3D_platform")
 
 [node name="Camera3D" type="Camera3D" parent="CameraGimbal/Pitch"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2.9)
-fov = 34.0
+fov = 55.0
 

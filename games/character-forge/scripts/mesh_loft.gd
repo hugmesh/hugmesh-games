@@ -159,26 +159,6 @@ static func rounded_tri_ear(height: float, half_width: float, thickness: float,
 	return _rotate_zy(mesh, uv, color)
 
 
-## A vertical loft (sections run bottom to top along +Y): `z` is the height, `rx`
-## the half-width, `ry` the half-depth and `y` the BACKWARD offset of the ring.
-static func column(sections: Array, uv: Vector2, color: Color,
-		segments: int = DEFAULT_SEGMENTS, cap: bool = false) -> ArrayMesh:
-	return _rotate_zy(ring_loft(sections, uv, color, segments, cap, cap), uv, color)
-
-
-## One outward-facing quad (a, b, c, d counter-clockwise seen from outside).
-static func quad(st: SurfaceTool, uv: Vector2, color: Color,
-		a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	_tri(st, uv, color, a, c, b)
-	_tri(st, uv, color, a, d, c)
-
-
-## One outward-facing triangle (counter-clockwise seen from outside).
-static func triangle(st: SurfaceTool, uv: Vector2, color: Color,
-		a: Vector3, b: Vector3, c: Vector3) -> void:
-	_tri(st, uv, color, a, c, b)
-
-
 ## Triangle count of a mesh's first surface (test/budget helper).
 static func triangle_count(mesh: ArrayMesh) -> int:
 	if mesh == null or mesh.get_surface_count() == 0:
@@ -204,12 +184,10 @@ static func _fan(st: SurfaceTool, uv: Vector2, color: Color, ring: Array,
 	center /= float(ring.size())
 	for s in range(segments):
 		var n := (s + 1) % segments
-		# Godot draws CLOCKWISE faces, so the cap facing +Z runs against the ring.
-		# (These were swapped: every muzzle had a see-through tip.)
 		if forward:
-			_tri(st, uv, color, center, ring[n], ring[s])
-		else:
 			_tri(st, uv, color, center, ring[s], ring[n])
+		else:
+			_tri(st, uv, color, center, ring[n], ring[s])
 
 
 ## Re-commits a +Z-built mesh rotated so its axis runs along +Y.

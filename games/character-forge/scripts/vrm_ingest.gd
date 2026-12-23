@@ -75,37 +75,7 @@ static func parse(bytes: PackedByteArray) -> Node3D:
 	if not (root is Node3D):
 		root.free()
 		return null
-	drop_secondary_motion(root)
-	settle_pose(root)
 	return root as Node3D
-
-
-## Makes the LIVE pose agree with the rest pose the importer just rewrote.
-##
-## The addon retargets every VRM to the humanoid profile: it rewrites the bone
-## rests, then the bone poses. On Godot 4.7 the skeleton keeps a cached local
-## transform that this sequence leaves stale, so the limb bones (the only ones
-## whose rest ROTATION changes) are skinned as if they had no rotation at all:
-## the torso looks right, and the arms and legs are torn off at the joints.
-## reset_bone_poses() and force_update_all_bone_transforms() both leave the
-## stale entry in place. Re-enabling a bone is what invalidates it.
-static func settle_pose(root: Node) -> void:
-	for node in _walk(root):
-		if not (node is Skeleton3D):
-			continue
-		var skeleton := node as Skeleton3D
-		for i in range(skeleton.get_bone_count()):
-			skeleton.set_bone_enabled(i, skeleton.is_bone_enabled(i))
-
-
-## Removes the addon's spring-bone runner. It calls Skeleton3D methods that no
-## longer exist in Godot 4.7, so it moves nothing and raises script errors on
-## every frame. Hair and ribbons keep their modelled shape.
-static func drop_secondary_motion(root: Node) -> void:
-	var secondary := root.get_node_or_null("secondary")
-	if secondary != null and secondary.get_script() != null:
-		root.remove_child(secondary)
-		secondary.free()
 
 
 ## The VRM file's OWN licence terms, read out of the model (vrm_meta on the
@@ -198,29 +168,6 @@ static func swap_mtoon(root: Node, mats: CharForgeMaterials, slot_map: Dictionar
 			mi.set_surface_override_material(i, mats.region("fur" if region.is_empty() else region))
 			swapped += 1
 	return swapped
-
-
-## The render layer a surviving MToon mesh lives on, INSTEAD of the default one.
-## The stage's fill and rim lights skip it (see scenes/studio.tscn).
-const MTOON_LAYER := 1 << 1
-
-
-## Moves every mesh that still wears MToon onto MTOON_LAYER. MToon is written
-## for one directional light: its additive pass raises a point light's falloff
-## to the power 0.1, so the coloured fill and rim lights each land at nearly
-## full strength and wash the author's colours out to white.
-static func isolate_mtoon(root: Node) -> int:
-	var moved := 0
-	for node in _walk(root):
-		if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null:
-			continue
-		var mi := node as MeshInstance3D
-		for i in range(mi.mesh.get_surface_count()):
-			if is_mtoon(mi.get_active_material(i)):
-				mi.layers = MTOON_LAYER
-				moved += 1
-				break
-	return moved
 
 
 ## Whether the house shader should replace MToon on this platform. Web is the

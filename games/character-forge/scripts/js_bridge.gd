@@ -9,19 +9,14 @@ extends Node
 #     CharForge.setConfig(json)        apply a Char3DConfig definition
 #     CharForge.setExpression(label)   one of the 10 canonical labels
 #     CharForge.setOpenness(f)         mouth openness 0..1 (amplitude contract)
-#     CharForge.setExpressionPose(json) a user-made expression (brow_tilt, mouth,
-#                                      eye_open ...); unknown keys are dropped
-#     CharForge.setView(view)          "body" or "face" camera framing
-#     CharForge.requestSticker(json)   {id, expression | pose, framing, size};
-#                                      the transparent PNG arrives on onSticker
 #     CharForge.randomize(seed)        seeded archetype-coherent randomize
-#     (Godot DISCARDS the return value of a create_callback() function, so a
-#     web host always gets null back. Results are read from the `last*` mirror,
-#     which is set before the call returns.)
-#     CharForge.snapshot(w, h)         base64 PNG of the current turntable view,
-#                                      on CharForge.lastSnapshot and delivered to
-#                                      CharForge.onSnapshot (if assigned).
-#     CharForge.listPacks()            on CharForge.lastPacks: JSON catalogue of the vendored packs
+#     CharForge.snapshot(w, h)         -> base64 PNG of the current turntable
+#                                      view (avatar/sticker reuse). The PNG is
+#                                      ALSO stored on CharForge.lastSnapshot
+#                                      and delivered to CharForge.onSnapshot
+#                                      (if assigned) for hosts that cannot use
+#                                      the direct return value.
+#     CharForge.listPacks()            -> JSON catalogue of the vendored packs
 #                                      (lanes, entries, licences, tri/joint
 #                                      budgets, recorded capability gaps).
 #     CharForge.setPack(key)           mount a catalogue entry ("" = back to the
@@ -61,12 +56,6 @@ signal randomize_received(seed_value: int)
 signal rig_received(json: String)
 signal auto_adjust_requested()
 signal auto_rotate_received(on: bool)
-## A user-made expression: the pose keys of CharacterAssembler.POSE_RANGES.
-signal pose_received(json: String)
-## Camera framing: "body" or "face".
-signal view_received(view: String)
-## {id, expression | pose, framing, size}; answered through onSticker.
-signal sticker_requested(json: String)
 ## Host asked to mount a catalogue entry ("" = drop back to procedural).
 signal pack_received(key: String)
 ## Host handed us avatar BYTES to load locally. They never leave the process.
@@ -93,9 +82,6 @@ func _ready() -> void:
 	_bind("setRig", _js_set_rig)
 	_bind("autoAdjustRig", _js_auto_adjust_rig)
 	_bind("setAutoRotate", _js_set_auto_rotate)
-	_bind("setExpressionPose", _js_set_expression_pose)
-	_bind("setView", _js_set_view)
-	_bind("requestSticker", _js_request_sticker)
 	_bind("listPacks", _js_list_packs)
 	_bind("setPack", _js_set_pack)
 	_bind("importModel", _js_import_model)
@@ -138,7 +124,8 @@ func emit_config_changed(json: String) -> void:
 	_iface.lastConfig = json
 	var cb: Variant = _iface.onConfigChanged
 	if cb is JavaScriptObject:
-		_invoke(cb, json)
+		# Function.prototype.call(thisArg, json)
+		cb.call("call", _iface, json)
 
 
 ## Game -> host: the mount report after a setPack (see CharForgeMount).
@@ -152,11 +139,6 @@ func emit_import_result(json: String) -> void:
 	_emit_out("lastImport", "onImportResult", json)
 
 
-## Game -> host: one finished sticker, {"id", "png"} with the PNG in base64.
-func emit_sticker(json: String) -> void:
-	_emit_out("lastSticker", "onSticker", json)
-
-
 ## The catalogue JSON a host would get from listPacks(), also usable natively.
 func packs_json() -> String:
 	return JSON.stringify(CharForgePacks.to_host_json())
@@ -168,18 +150,7 @@ func _emit_out(mirror_prop: String, callback_prop: String, json: String) -> void
 	_iface.set(mirror_prop, json)
 	var cb: Variant = _iface.get(callback_prop)
 	if cb is JavaScriptObject:
-		_invoke(cb, json)
-
-
-## Calls a host callback with one string.
-##
-## On a JavaScriptObject, `.call(...)` already IS the JS method named "call", so
-## the arguments are (thisArg, payload). This used to pass "call" as well, as
-## GDScript's Object.call() would need, which shifted everything by one: every
-## host callback received this interface object instead of its JSON, and no page
-## ever heard about an import, a pack change or an edit.
-func _invoke(cb: Variant, payload: String) -> void:
-	cb.call(_iface, payload)
+		cb.call("call", _iface, json)
 
 
 func _bind(prop: String, method: Callable) -> void:
@@ -213,27 +184,6 @@ func _js_set_rig(args: Array) -> Variant:
 	if args.is_empty() or not (args[0] is String):
 		return false
 	rig_received.emit(String(args[0]))
-	return true
-
-
-func _js_set_expression_pose(args: Array) -> Variant:
-	if args.is_empty() or not (args[0] is String):
-		return false
-	pose_received.emit(String(args[0]))
-	return true
-
-
-func _js_set_view(args: Array) -> Variant:
-	if args.is_empty() or not (args[0] is String):
-		return false
-	view_received.emit(String(args[0]))
-	return true
-
-
-func _js_request_sticker(args: Array) -> Variant:
-	if args.is_empty() or not (args[0] is String):
-		return false
-	sticker_requested.emit(String(args[0]))
 	return true
 
 
@@ -277,15 +227,14 @@ func _js_snapshot(args: Array) -> Variant:
 		_iface.lastSnapshot = b64
 		var cb: Variant = _iface.onSnapshot
 		if cb is JavaScriptObject:
-			_invoke(cb, b64)
+			cb.call("call", _iface, b64)
 	return b64
 
 
+
+
 func _js_list_packs(_args: Array) -> Variant:
-	var json := packs_json()
-	if _iface != null:
-		_iface.lastPacks = json
-	return json
+	return packs_json()
 
 
 func _js_set_pack(args: Array) -> Variant:
