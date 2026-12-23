@@ -7,9 +7,9 @@ extends Node
 #     WebXR REQUIRES the session request to happen inside a browser
 #     user-gesture handler, so enter_vr() is only ever called from
 #     (a) the in-scene "Enter VR" button press (a real gesture inside the
-#     iframe) or (b) the host page's Chat3D.enterVR() bridge call while a
-#     press in this frame still counts (has_user_gesture). A press in a page
-#     of another origin does not reach us, and no browser can delegate it for VR.
+#     iframe) or (b) the host page's Chat3D.enterVR() bridge call — which
+#     only carries activation if the embedding page forwarded a gesture;
+#     when it doesn't, session_failed fires and we report vr state honestly.
 #   * Native (Linux/Windows PCVR) → OpenXRInterface, initialized by the
 #     engine at startup (project setting xr/openxr/enabled). SteamVR /
 #     Monado / WiVRn / Meta Link are all standard OpenXR runtimes.
@@ -57,13 +57,6 @@ func _on_webxr_session_supported(session_mode: String, supported: bool) -> void:
 		return
 	web_xr_supported = supported
 	print("[sotn] WebXR immersive-vr supported: %s" % supported)
-
-
-## Whether the browser would still count a recent press in this frame. A press in
-## an embedding page of another origin never does.
-func has_user_gesture() -> bool:
-	return OS.has_feature("web") and bool(JavaScriptBridge.eval(
-			"!!(navigator.userActivation && navigator.userActivation.isActive)"))
 
 
 ## MUST be reached synchronously from a user gesture (button press in-scene,
