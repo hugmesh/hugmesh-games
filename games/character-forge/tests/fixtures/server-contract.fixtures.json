@@ -149,25 +149,7 @@
     ],
     "rigOffsetMax": 0.12,
     "rigScaleMin": 0.5,
-    "rigScaleMax": 1.8,
-    "lifeSwitches": [
-      "hop",
-      "hearts",
-      "sparkles",
-      "outline"
-    ],
-    "props": [
-      "orb",
-      "magnifier",
-      "key",
-      "book",
-      "hammer",
-      "shield",
-      "rocket",
-      "plug",
-      "gamepad",
-      "message"
-    ]
+    "rigScaleMax": 1.8
   },
   "acceptedDefinitions": [
     {

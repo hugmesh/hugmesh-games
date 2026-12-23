@@ -75,13 +75,6 @@ const RIG_OFFSET_MAX := 0.12
 const RIG_SCALE_MIN := 0.5
 const RIG_SCALE_MAX := 1.8
 
-## What a character can hold, and how each thing moves (CharForgeLife).
-const PROPS := {
-	"orb": "pulse", "magnifier": "sweep", "key": "turn", "book": "flip", "hammer": "tap",
-	"shield": "pulse", "rocket": "bounce", "plug": "plug", "gamepad": "wiggle", "message": "wiggle",
-}
-const LIFE_SWITCHES := ["hop", "hearts", "sparkles", "outline"]
-
 # The ONE canonical unset-region palette (Char3DConfigValidator.DEFAULT_MATERIALS
 # / char3d-config.ts DEFAULT_MATERIALS / this copy — all three pinned equal by the
 # shared fixture tests/fixtures/server-contract.fixtures.json (vendored from hugmesh-character-forge-bff-api frontend/src/app/character-forge/contract/)).
@@ -266,27 +259,10 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 	var rig: Dictionary = sanitize_rig(raw.get("rig"))
 	if not rig.is_empty():
 		out["rig"] = rig
-	var life: Dictionary = sanitize_life(raw.get("life"))
-	if not life.is_empty():
-		out["life"] = life
 	var source: Variant = _sanitize_source(raw.get("source"))
 	if source is Dictionary:
 		out["source"] = source
 
-	return out
-
-
-## How the character carries itself. SPARSE like the rig: a switch that is off and
-## empty hands are left out, so `{}` (nothing chosen) is not emitted.
-static func sanitize_life(raw: Variant) -> Dictionary:
-	var out := {}
-	if not (raw is Dictionary):
-		return out
-	for key in LIFE_SWITCHES:
-		if raw.get(key) is bool and raw[key]:
-			out[key] = true
-	if raw.get("holding") is String and PROPS.has(raw["holding"]):
-		out["holding"] = raw["holding"]
 	return out
 
 

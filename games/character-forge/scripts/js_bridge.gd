@@ -12,11 +12,8 @@ extends Node
 #     CharForge.setExpressionPose(json) a user-made expression (brow_tilt, mouth,
 #                                      eye_open ...); unknown keys are dropped
 #     CharForge.setView(view)          "body" or "face" camera framing
-#     CharForge.requestSticker(json)   {id, expression | pose, framing, size, at};
-#                                      the transparent PNG arrives on onSticker.
-#                                      `at` (seconds, 0..3.2) asks for one frame of
-#                                      the character's movement; without it, at rest
-#     CharForge.setMoving(on)          let the character move, or hold it at rest
+#     CharForge.requestSticker(json)   {id, expression | pose, framing, size};
+#                                      the transparent PNG arrives on onSticker
 #     CharForge.randomize(seed)        seeded archetype-coherent randomize
 #     (Godot DISCARDS the return value of a create_callback() function, so a
 #     web host always gets null back. Results are read from the `last*` mirror,
@@ -64,7 +61,6 @@ signal randomize_received(seed_value: int)
 signal rig_received(json: String)
 signal auto_adjust_requested()
 signal auto_rotate_received(on: bool)
-signal moving_received(on: bool)
 ## A user-made expression: the pose keys of CharacterAssembler.POSE_RANGES.
 signal pose_received(json: String)
 ## Camera framing: "body" or "face".
@@ -97,7 +93,6 @@ func _ready() -> void:
 	_bind("setRig", _js_set_rig)
 	_bind("autoAdjustRig", _js_auto_adjust_rig)
 	_bind("setAutoRotate", _js_set_auto_rotate)
-	_bind("setMoving", _js_set_moving)
 	_bind("setExpressionPose", _js_set_expression_pose)
 	_bind("setView", _js_set_view)
 	_bind("requestSticker", _js_request_sticker)
@@ -244,13 +239,6 @@ func _js_request_sticker(args: Array) -> Variant:
 
 func _js_auto_adjust_rig(_args: Array) -> Variant:
 	auto_adjust_requested.emit()
-	return true
-
-
-func _js_set_moving(args: Array) -> Variant:
-	if args.is_empty():
-		return false
-	moving_received.emit(bool(args[0]))
 	return true
 
 

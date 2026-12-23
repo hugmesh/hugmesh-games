@@ -191,11 +191,6 @@ static func randomize_config(seed_value: int) -> Dictionary:
 		else:
 			cfg.style = "classic"
 
-	# 5. The extras, drawn last so that a seed still gives the character it always did.
-	cfg["life"] = {
-		"hop": rng.randf() < 0.3, "hearts": rng.randf() < 0.3, "sparkles": rng.randf() < 0.3,
-		"holding": _pick_optional(Char3DConfig.PROPS.keys(), rng, 0.3),
-	}
 	return Char3DConfig.sanitize(cfg)
 
 

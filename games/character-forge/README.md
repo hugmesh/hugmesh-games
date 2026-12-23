@@ -107,7 +107,7 @@ In: `setConfig(json)`, `setExpression(label)`, `setOpenness(0..1)`,
 `listPacks() → JSON`, `setPack(key)`, `importModel(base64, fileName)`.
 `setExpressionPose(json)` poses the face from ad-hoc numbers (keys and ranges:
 `POSE_RANGES` in `character_assembler.gd`), `setView("body" | "face")` frames the
-preview, and `setMoving(on)` lets the character move or holds it at rest, and `requestSticker(json {id, expression | pose, framing, size, at})` renders
+preview, and `requestSticker(json {id, expression | pose, framing, size})` renders
 a transparent PNG without disturbing the stage, answered on
 `onSticker(json {id, png})`.
 
