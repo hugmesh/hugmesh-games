@@ -83,6 +83,11 @@ func _run_all() -> void:
 	_test_line_is_darkest()
 	_test_blocked_avatars_pass_their_lane()
 	_test_triangle_budget()
+	_test_limbs_are_connected()
+	_test_features_sit_on_the_face()
+	_test_expressions_are_legible()
+	_test_custom_expression_pose()
+	_test_host_callbacks_pass_the_payload_first()
 
 	# ── vendored packs -> registry -> mounted avatar ─────────────────────────
 	_test_pack_catalogue_loads()
@@ -1470,26 +1475,23 @@ func _test_body_shape_axes() -> void:
 			seen[size] = "%.1f" % value
 		_check(seen.size() == 3, "all three body.%s stops are visually distinct" % axis)
 
-	# 2. The centred stop is EXACT, not approximate. These four literals are
-	#    what _build_body hardcoded before the axes existed; the bands are
-	#    centred on them and float32 scale/radius storage makes the midpoints
-	#    land on the identical bits.
+	# 2. The centred stop is the PROFILE ITSELF: 0.5 must add nothing to it, and
+	#    the three blocks must share their cut rings or the torso shows a seam.
 	a.apply_config(Char3DConfig.defaults())
 	var body: Node3D = a.get_node("Rig/Body")
-	var hips: MeshInstance3D = body.get_node("Hips")
-	var belly: MeshInstance3D = body.get_node("Belly")
-	var chest: MeshInstance3D = body.get_node("Chest")
-	_check(hips.scale == Vector3(1.15, 0.8, 1.0), "curve 0.5 keeps the original Hips scale")
-	# CapsuleMesh.radius is float32 storage while a GDScript literal is a double,
-	# so the reference literal has to make the same round trip before equality
-	# means anything — comparing straight against 0.205 fails on the last bits
-	# even when the stored value is bit-for-bit what it always was.
-	var original_belly := CapsuleMesh.new()
-	original_belly.radius = 0.205
-	_check((belly.mesh as CapsuleMesh).radius == original_belly.radius,
-			"curve 0.5 keeps the original Belly radius")
-	_check(chest.scale == Vector3(1.05, 0.9, 0.88), "top 0.5 keeps the original Chest scale")
-	_check(chest.position == Vector3(0, 1.08, 0), "top 0.5 keeps the original Chest position")
+	for row in CharacterAssembler.TORSO_PROFILE:
+		if row[0] >= 0.90:
+			continue  # above this the shoulder width (build) joins in
+		var ring: Dictionary = a._torso_ring(row[0])
+		_check(_approx(ring.rx, row[1]) and _approx(ring.rz, row[2]),
+				"curve/top 0.5 leave the torso profile alone at y %.2f" % row[0])
+	var tops := []
+	for part in ["Hips", "Belly", "Chest"]:
+		var mi: MeshInstance3D = body.get_node(part)
+		var box: AABB = mi.transform * mi.mesh.get_aabb()
+		if not tops.is_empty():
+			_check(absf(box.position.y - tops[-1]) < 0.001, "the %s block starts where the one below ends" % part)
+		tops.append(box.end.y)
 
 	# 3. THE MIGRATION GUARD: omitted == centred, node for node.
 	var explicit := Char3DConfig.defaults()
@@ -1577,23 +1579,16 @@ func _test_body_proportion_axes() -> void:
 			_check(seen.size() == 3,
 					"all three %s body.%s stops are visually distinct" % [family, axis])
 
-	# 2. The centred stop is EXACT — these are the literals _build_body, _leg and
-	#    _arm hardcoded before the axes existed.
+	# 2. The centred stop is the documented standing pose.
 	var mid := Char3DConfig.defaults()
 	mid.body.archetype = "humanoid"
 	mid.head.family = "humanoid"
 	a.apply_config(mid)
 	var body: Node3D = a.get_node("Rig/Body")
-	var leg: MeshInstance3D = body.get_node("LegL")
-	_check(is_equal_approx(leg.position.y, 0.32), "legs 0.5 keeps the original Leg y (0.32)")
-	_check(is_equal_approx((leg.mesh as CapsuleMesh).height, 0.5),
-			"legs 0.5 keeps the original Leg height (0.5)")
-	_check(is_equal_approx((leg.mesh as CapsuleMesh).radius, 0.09),
-			"limb 0.5 keeps the original Leg radius (0.09)")
-	var hips: MeshInstance3D = body.get_node("Hips")
-	_check(is_equal_approx(hips.position.y, 0.62), "legs 0.5 keeps the original Hips y (0.62)")
-	var hand: MeshInstance3D = body.get_node("HandL")
-	_check(is_equal_approx(hand.position.y, 0.68), "arms 0.5 keeps the original Hand y (0.68)")
+	_check(is_equal_approx((body.get_node("LegL") as Node3D).position.y, 0.32), "legs 0.5 keeps the original Leg y (0.32)")
+	_check(is_equal_approx((body.get_node("Hips") as Node3D).position.y, 0.62), "legs 0.5 keeps the original Hips y (0.62)")
+	var hand_y: float = (body.get_node("HandL") as Node3D).position.y
+	_check(hand_y > 0.62 and hand_y < 0.76, "arms 0.5 hang the hand beside the hips (%.3f)" % hand_y)
 
 	# 3. MIGRATION GUARD — a definition written before these keys existed must be
 	#    indistinguishable from the centred stop, forever.
@@ -2394,9 +2389,9 @@ func _test_blocked_avatars_pass_their_lane() -> void:
 			"a legacy family reports no blocking lane (the research states none)")
 	_check(a.get_node_or_null("Rig/Body/Belt") == null
 			and a.get_node_or_null("Rig/Body/Countershade") == null
-			and a.get_node_or_null("Rig/Body/ForearmL") == null,
+			and a.get_node_or_null("Rig/Body/Hem") == null,
 			"no blocking geometry is added to a legacy rig")
-	for part in ["Hips", "Belly", "Chest", "ArmL", "LegL"]:
+	for part in ["Hips", "Belly", "Chest", "ArmL", "ForearmL", "HandL", "LegL"]:
 		_check(CharForgeBlocking.region_of(a.get_node("Rig/Body/" + part) as MeshInstance3D) == "fur",
 				"legacy body part '%s' keeps the pre-v2 body region" % part)
 
@@ -2440,6 +2435,145 @@ func _test_triangle_budget() -> void:
 			"the heaviest fully-loaded avatar (%s, %d tris) fits the Quest-3 budget of %d"
 			% [worst_family, worst, AVATAR_TRIANGLE_BUDGET])
 	print("  [budget] heaviest fully-loaded avatar: %s at %d triangles" % [worst_family, worst])
+
+
+## THE ARM REGRESSION. Sleeve, forearm and hand used to be placed from separate
+## literals, and the sleeve leaned the opposite way to the hand, so every
+## character had arms in pieces. Each segment must now end where the next one
+## starts, at every length and girth, on every family that has arms.
+func _test_limbs_are_connected() -> void:
+	var a := CharacterAssembler.new()
+	get_root().add_child(a)
+	for family in Char3DConfig.FAMILIES:
+		for amount in [0.0, 0.5, 1.0]:
+			var cfg := Char3DConfig.defaults()
+			cfg.head.family = family
+			cfg.body.archetype = family
+			cfg.body.arms = amount
+			cfg.body.legs = 1.0 - amount
+			cfg.body.limb = amount
+			a.apply_config(cfg)
+			var body: Node3D = a.get_node("Rig/Body")
+			if body.get_node_or_null("ArmL") == null:
+				continue
+			for side in ["L", "R"]:
+				var sign := 1.0 if side == "L" else -1.0
+				var arm := _ends(body.get_node("Arm" + side))
+				var forearm := _ends(body.get_node("Forearm" + side))
+				var hand: Node3D = body.get_node("Hand" + side)
+				var what := "%s arm %s at %.1f" % [family, side, amount]
+				_check(arm[1].distance_to(forearm[0]) < 0.002, what + ": the elbow joins")
+				_check(forearm[1].distance_to(hand.position) < 0.06, what + ": the hand is on the wrist")
+				_check(arm[0].y > arm[1].y and forearm[0].y > forearm[1].y, what + ": hangs down")
+				_check(arm[0].x * sign < arm[1].x * sign, what + ": leans away from the body")
+				# The shoulder is set INTO the torso, not floating beside it.
+				if family not in ["robot", "slime"]:
+					_check(arm[0].x * sign < a._torso_ring(1.08).rx + 0.02, what + ": the shoulder is in its socket")
+			if body.get_node_or_null("ThighL") != null:
+				for side in ["L", "R"]:
+					var thigh := _ends(body.get_node("Thigh" + side))
+					var shin := _ends(body.get_node("Shin" + side))
+					var ankle := _ends(body.get_node("Ankle" + side))
+					_check(thigh[1].distance_to(shin[0]) < 0.002 and shin[1].distance_to(ankle[0]) < 0.002,
+							"%s leg %s joins at %.1f" % [family, side, amount])
+	get_root().remove_child(a)
+	a.free()
+
+
+## [top, bottom] of a tapered limb segment, in Body space.
+func _ends(node: Node) -> Array:
+	var mi := node as MeshInstance3D
+	var half: float = (mi.mesh as CylinderMesh).height * 0.5
+	return [mi.transform * Vector3(0, half, 0), mi.transform * Vector3(0, -half, 0)]
+
+
+## Eyes, brows, nose and mouth lie on the head that was built — on all 29.
+func _test_features_sit_on_the_face() -> void:
+	var a := CharacterAssembler.new()
+	get_root().add_child(a)
+	for family in Char3DConfig.FAMILIES:
+		for snout in [0.0, 1.0]:
+			var cfg := Char3DConfig.defaults()
+			cfg.head.family = family
+			cfg.body.archetype = family
+			cfg.head.snoutLength = snout
+			a.apply_config(cfg)
+			var head: Node3D = a.rig_ref("head")
+			for key in ["EyeL", "EyeR", "BrowL", "BrowR", "Nose"]:
+				var n := head.get_node_or_null(key) as Node3D
+				if n == null or a.rig_ref("eye_l") == a.rig_ref("eye_r") or family in ["insect", "robot"]:
+					continue
+				var gap: float = n.position.z - a._face_z(n.position.x, n.position.y)
+				_check(absf(gap) < 0.02, "%s (snout %.0f): %s sits on the face (gap %.3f)" % [family, snout, key, gap])
+	get_root().remove_child(a)
+	a.free()
+
+
+## An expression has to be readable from the face alone.
+func _test_expressions_are_legible() -> void:
+	var a := CharacterAssembler.new()
+	get_root().add_child(a)
+	a.apply_config(Char3DConfig.defaults())
+	var seen := {}
+	for label in Char3DConfig.EXPRESSIONS:
+		a.set_expression(label)
+		var line := a.rig_ref("mouth").get_node("Line") as MeshInstance3D
+		var faces := line.mesh.get_faces()
+		var key := [snappedf(line.mesh.get_aabb().size.x, 0.001), snappedf(line.mesh.get_aabb().size.y, 0.001),
+				snappedf(faces[0].y, 0.001), a.rig_ref("shut_l").visible, a.rig_ref("shut_r").visible,
+				snappedf(a.rig_ref("brow_l").rotation_degrees.z, 0.1), a.rig_ref("blush").visible]
+		_check(not seen.has(key), "'%s' draws a face of its own (same as %s)" % [label, seen.get(key, "-")])
+		seen[key] = label
+	# Which way the brows go is the whole difference between sad and angry, and
+	# it used to be inverted. The left brow is at +X, so its inner end is -X.
+	a.set_expression("sad")
+	_check(a.rig_ref("brow_l").rotation_degrees.z < -5.0 and a.rig_ref("brow_r").rotation_degrees.z > 5.0,
+			"sad lifts the INNER ends of the brows")
+	a.set_expression("angry")
+	_check(a.rig_ref("brow_l").rotation_degrees.z > 5.0 and a.rig_ref("brow_r").rotation_degrees.z < -5.0,
+			"angry drops the INNER ends of the brows")
+	a.set_expression("wink")
+	_check(a.rig_ref("shut_l").visible and not a.rig_ref("eye_l").visible and a.rig_ref("eye_r").visible,
+			"a wink draws one closed eye and leaves the other open")
+	# The mouth sliders ride on the jaw joint and must move the drawn mouth.
+	a.set_expression("neutral")
+	var before: float = a.rig_ref("mouth").position.y
+	a.set_rig({"jaw": {"offset": [0.0, 0.02, 0.0], "scale": [1.4, 1.0, 1.0]}})
+	_check(_approx(a.rig_ref("mouth").position.y, before + 0.02) and _approx(a.rig_ref("mouth").scale.x, 1.4),
+			"moving and widening the jaw joint moves and widens the mouth")
+	get_root().remove_child(a)
+	a.free()
+
+
+## There is no JavaScript here to call into, so this pins the SHAPE of the call:
+## `cb.call("call", ...)` hands the host the wrong argument (see _invoke).
+func _test_host_callbacks_pass_the_payload_first() -> void:
+	var source := FileAccess.get_file_as_string("res://scripts/js_bridge.gd")
+	_check(source.contains("cb.call(_iface, payload)"), "host callbacks go through _invoke(thisArg, payload)")
+	_check(not source.contains('.call("call"'), "no host callback passes the method name as thisArg")
+
+
+## A pose from the page is clamped, stripped of unknown keys, and drawn.
+func _test_custom_expression_pose() -> void:
+	var a := CharacterAssembler.new()
+	get_root().add_child(a)
+	a.apply_config(Char3DConfig.defaults())
+	a.set_expression_pose({"mouth": 9.0, "eye_l": 0.0, "blush": true, "head_tilt": -4, "closed": "smile",
+			"brow_tilt": "steep", "script": "x", "eye_open": NAN})
+	_check(a.expression == CharacterAssembler.CUSTOM_EXPRESSION, "a pose switches to the custom expression")
+	_check(a.expression_pose == {"mouth": 1.0, "eye_l": 0.0, "blush": true, "head_tilt": -4.0, "closed": "smile"},
+			"the pose is clamped and unknown or malformed keys are dropped (%s)" % [a.expression_pose])
+	_check(a.rig_ref("shut_l").visible and not a.rig_ref("shut_r").visible and a.rig_ref("blush").visible,
+			"the pose reaches the face")
+	_check(not a.config.has("expression_pose"), "a preview pose never lands on the saved config")
+	for label in CharacterAssembler.EXPRESSION_PRESETS:
+		for key in CharacterAssembler.EXPRESSION_PRESETS[label]:
+			_check(CharacterAssembler.POSE_RANGES.has(key) or key in ["blush", "brow_asym", "closed"],
+					"preset '%s' key '%s' is one a user-made expression can set" % [label, key])
+	a.set_expression("happy")
+	_check(a.expression == "happy", "a preset takes over again")
+	get_root().remove_child(a)
+	a.free()
 
 
 func _triangles(node: Node) -> int:
@@ -2661,7 +2795,8 @@ func _test_pack_mount_avatar() -> void:
 	_check(root.get_parent() == host, "the mesh is parented to the assembler")
 	_check(not host.rig_ref("rig").visible, "the procedural rig is hidden behind a whole avatar")
 	_check(CharForgeGlbLoader.find_skeleton(root) != null, "the mounted cat brought its rig")
-	var mounted_height := CharForgeMount.measure_height(root)
+	# measure_height reads in the root's OWN space, so its fitted scale is applied here.
+	var mounted_height := CharForgeMount.measure_height(root) * root.scale.y
 	_check(absf(mounted_height - procedural_height) < procedural_height * 0.05,
 			"the mounted avatar is scaled to the procedural height (%.2f vs %.2f)"
 			% [mounted_height, procedural_height])
@@ -2930,11 +3065,33 @@ func _test_byo_import_round_trip() -> void:
 	_check(not host.rig_ref("rig").visible, "the imported avatar replaced the procedural rig")
 	_check(int(report.bytes) == bytes.size(), "the report echoes the byte count")
 
+	_check(_worst_bind_drift(mount) < 0.001,
+			"the imported limbs are attached: every skinned bone rests where its bind expects (drift %.3f)"
+					% _worst_bind_drift(mount))
+
+	# MToon takes the key light only; the stage scene must agree with the layer.
+	var on_layer := 0
+	for node in CharForgeMount._walk(mount._root):
+		if node is MeshInstance3D and (node as MeshInstance3D).layers == CharForgeVrmIngest.MTOON_LAYER:
+			on_layer += 1
+	_check(on_layer > 0, "the imported MToon meshes sit on their own light layer")
+	_check(mount.wears_mtoon, "the mount says the model wears MToon, so the stage dims its ambient")
+	var stage: Node = (load("res://scenes/studio.tscn") as PackedScene).instantiate()
+	for light_name in ["FillLight", "RimLight"]:
+		_check((stage.get_node(light_name) as Light3D).light_cull_mask & CharForgeVrmIngest.MTOON_LAYER == 0,
+				"%s does not reach the MToon layer" % light_name)
+	_check((stage.get_node("KeyLight") as Light3D).light_cull_mask & CharForgeVrmIngest.MTOON_LAYER != 0,
+			"the key light still reaches the MToon layer")
+	stage.free()
+
 	# Failure paths: empty, garbage, and over-cap all refuse WITHOUT mounting.
 	var before := mount.current_key
 	for bad in [
 			{"bytes": PackedByteArray(), "name": "empty.vrm", "why": "an empty file"},
 			{"bytes": "not a gltf at all".to_utf8_buffer(), "name": "junk.glb", "why": "garbage bytes"},
+			{"bytes": FileAccess.get_file_as_bytes(
+					"res://assets/packs/kaykit-adventurers-v1/anim/kaykit_adventurers_animations.glb"),
+				"name": "animations.glb", "why": "an animation library with no model in it"},
 	]:
 		var r: Dictionary = mount.import_bytes(bad.bytes, bad.name)
 		_check(not bool(r.ok), "%s is refused" % bad.why)
@@ -2946,6 +3103,33 @@ func _test_byo_import_round_trip() -> void:
 	mount.free()
 	get_root().remove_child(host)
 	host.free()
+
+
+## The furthest any skinned vertex group sits from its bind position on the
+## mounted model. Zero for a model standing in its rest pose; about a metre when
+## the live pose has lost the bone rotations and the limbs come off.
+func _worst_bind_drift(mount: CharForgeMount) -> float:
+	var worst := 0.0
+	var seen := 0
+	for node in CharForgeMount._walk(mount._root):
+		if not (node is MeshInstance3D) or (node as MeshInstance3D).skin == null:
+			continue
+		var mi := node as MeshInstance3D
+		var skeleton := mi.get_node_or_null(mi.skeleton) as Skeleton3D
+		if skeleton == null:
+			continue
+		for i in range(mi.skin.get_bind_count()):
+			var bone := skeleton.find_bone(mi.skin.get_bind_name(i))
+			if bone < 0:
+				bone = mi.skin.get_bind_bone(i)
+			if bone < 0:
+				continue
+			seen += 1
+			var live := skeleton.get_bone_global_pose(bone)
+			var rest := skeleton.get_bone_global_rest(bone)
+			var bind := mi.skin.get_bind_pose(i)
+			worst = maxf(worst, (live * bind).origin.distance_to((rest * bind).origin))
+	return worst if seen > 0 else INF
 
 
 func _test_bridge_pack_surface() -> void:
@@ -3518,7 +3702,9 @@ func _test_atlas_recolour_rides_the_shared_palette() -> void:
 	# the procedural avatar and the slot-mapped GLBs take the same code path they
 	# always did.
 	var plain := mats.region("fur")
-	_check(float(plain.get_shader_parameter("atlas_strength")) == 0.0,
+	# Unset reads back as null; float(null) used to abort this test right here.
+	var strength: Variant = plain.get_shader_parameter("atlas_strength")
+	_check(strength == null or float(strength) == 0.0,
 			"an ordinary house material leaves the atlas branch inert")
 
 	var before := mats.palette_texture

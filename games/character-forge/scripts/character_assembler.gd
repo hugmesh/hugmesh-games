@@ -145,17 +145,22 @@ var _blush_mat: Material = null
 #              the upper-lid angle "THE expression driver"; + = heavier lid,
 #              - = wider-open eye). Only v2 heads have real lid nodes; on
 #              legacy heads this key is inert.
+#   lid_tilt   degrees, + = outer corners down (sad), - = inner corners down (angry)
+#   closed     "smile" or "rest": which arc a shut eye draws
+#   mouth      -1 (frown) .. 1 (smile), the curve of the closed mouth
+#   mouth_w    mouth width multiplier; mouth_skew lifts one corner (smirk);
+#   mouth_wave wobbles the line (flustered)
 const EXPRESSION_PRESETS := {
-	"neutral": {},
-	"happy": {"jaw_base": 0.25, "brow_raise": 0.012, "ear_pitch": -14.0, "lid_delta": 6.0},
-	"sad": {"brow_tilt": 14.0, "ear_pitch": 24.0, "eye_open": 0.7, "head_tilt": -4.0, "lid_delta": 9.0},
-	"angry": {"brow_tilt": -16.0, "eye_open": 0.8, "jaw_base": 0.15, "ear_pitch": 12.0, "lid_delta": 14.0},
-	"surprised": {"brow_raise": 0.028, "eye_open": 1.35, "jaw_base": 0.55, "ear_pitch": -20.0, "lid_delta": -12.0},
-	"embarrassed": {"blush": true, "eye_open": 0.85, "head_tilt": 6.0, "brow_tilt": 8.0, "jaw_base": 0.1, "lid_delta": 4.0},
-	"thinking": {"brow_asym": true, "eye_open": 0.9, "head_tilt": 8.0, "jaw_base": 0.05, "lid_delta": 7.0},
-	"wink": {"eye_l": 0.08, "jaw_base": 0.2, "ear_pitch": -10.0, "lid_delta": 3.0},
-	"sleepy": {"eye_open": 0.22, "head_tilt": -6.0, "jaw_base": 0.1, "ear_pitch": 20.0, "lid_delta": 26.0},
-	"smug": {"brow_asym": true, "eye_open": 0.65, "head_tilt": -5.0, "jaw_base": 0.12, "lid_delta": 11.0},
+	"neutral": {"mouth": 0.3},
+	"happy": {"jaw_base": 0.6, "brow_raise": 0.012, "ear_pitch": -14.0, "lid_delta": -4.0, "mouth": 1.0, "mouth_w": 1.25},
+	"sad": {"brow_tilt": 20.0, "brow_raise": 0.006, "ear_pitch": 24.0, "eye_open": 0.85, "head_tilt": -4.0, "lid_delta": 14.0, "lid_tilt": 16.0, "mouth": -1.0, "mouth_w": 0.9},
+	"angry": {"brow_tilt": -26.0, "brow_raise": -0.012, "eye_open": 0.9, "jaw_base": 0.2, "ear_pitch": 12.0, "lid_delta": 20.0, "lid_tilt": -20.0, "mouth": -0.9},
+	"surprised": {"brow_raise": 0.03, "eye_open": 1.3, "jaw_base": 1.0, "ear_pitch": -20.0, "lid_delta": -14.0, "mouth": 0.0, "mouth_w": 0.55},
+	"embarrassed": {"blush": true, "eye_open": 0.9, "head_tilt": 6.0, "brow_tilt": 16.0, "lid_delta": 10.0, "lid_tilt": 8.0, "mouth": 0.0, "mouth_w": 0.8, "mouth_wave": 1.0},
+	"thinking": {"brow_asym": true, "eye_open": 0.95, "head_tilt": 8.0, "lid_delta": 9.0, "mouth": -0.3, "mouth_w": 0.6, "mouth_skew": 0.35},
+	"wink": {"eye_l": 0.08, "closed": "smile", "jaw_base": 0.45, "ear_pitch": -10.0, "lid_delta": 0.0, "mouth": 1.0, "mouth_w": 1.1},
+	"sleepy": {"eye_open": 0.1, "closed": "rest", "head_tilt": -6.0, "jaw_base": 0.25, "ear_pitch": 20.0, "lid_delta": 26.0, "mouth": 0.0, "mouth_w": 0.5},
+	"smug": {"brow_asym": true, "eye_open": 0.9, "head_tilt": -5.0, "lid_delta": 24.0, "mouth": 0.7, "mouth_skew": 0.6},
 }
 
 
@@ -168,6 +173,40 @@ func _ready() -> void:
 func apply_config(cfg: Dictionary) -> void:
 	config = Char3DConfig.sanitize(cfg)
 	rebuild()
+
+
+## The label a user-made expression poses under. It is a preview state only:
+## nothing stores it on the config, whose vocabulary stays the canonical ten.
+const CUSTOM_EXPRESSION := "custom"
+## The pose keys a user-made expression may set, and the range of each number.
+## Same keys as EXPRESSION_PRESETS, so a maker can start from a preset.
+const POSE_RANGES := {
+	"brow_tilt": [-35.0, 35.0], "brow_raise": [-0.03, 0.04],
+	"eye_open": [0.0, 1.5], "eye_l": [0.0, 1.5], "eye_r": [0.0, 1.5],
+	"lid_delta": [-20.0, 40.0], "lid_tilt": [-25.0, 25.0],
+	"mouth": [-1.0, 1.0], "mouth_w": [0.4, 1.5], "mouth_skew": [-1.0, 1.0],
+	"mouth_wave": [0.0, 1.0], "jaw_base": [0.0, 1.0],
+	"head_tilt": [-15.0, 15.0], "ear_pitch": [-25.0, 30.0],
+}
+var expression_pose: Dictionary = {}
+
+
+## Poses the face from a user-made expression. Unknown keys are dropped and
+## numbers clamped: this arrives from a web page.
+func set_expression_pose(pose: Dictionary) -> void:
+	var clean := {}
+	for key in POSE_RANGES:
+		var v: Variant = pose.get(key)
+		if (v is float or v is int) and is_finite(float(v)):
+			clean[key] = clampf(float(v), POSE_RANGES[key][0], POSE_RANGES[key][1])
+	for key in ["blush", "brow_asym"]:
+		if pose.get(key) is bool:
+			clean[key] = pose[key]
+	if pose.get("closed") in ["smile", "rest"]:
+		clean["closed"] = pose["closed"]
+	expression_pose = clean
+	expression = CUSTOM_EXPRESSION
+	_apply_expression()
 
 
 func set_expression(label: String) -> void:
@@ -209,13 +248,14 @@ func auto_adjust_rig() -> Dictionary:
 	var c: Vector3 = box.get_center()
 	var h: float = box.size.y
 	var w: float = box.size.x
-	var front: float = box.position.z + box.size.z
+	var eye_x := 0.24 * w
+	var eye_y := c.y - 0.06 * h
+	var brow_y := c.y + 0.2 * h
 	var targets: Dictionary = {
-		"eye_l": Vector3(c.x + 0.24 * w, c.y + 0.12 * h, front - 0.08 * box.size.z),
-		"eye_r": Vector3(c.x - 0.24 * w, c.y + 0.12 * h, front - 0.08 * box.size.z),
-		"brow_l": Vector3(c.x + 0.24 * w, c.y + 0.26 * h, front - 0.10 * box.size.z),
-		"brow_r": Vector3(c.x - 0.24 * w, c.y + 0.26 * h, front - 0.10 * box.size.z),
-		"jaw": Vector3(c.x, c.y - 0.22 * h, c.z + 0.04 * box.size.z),
+		"eye_l": Vector3(eye_x, eye_y, _face_z(eye_x, eye_y)),
+		"eye_r": Vector3(-eye_x, eye_y, _face_z(-eye_x, eye_y)),
+		"brow_l": Vector3(eye_x, brow_y, _face_z(eye_x, brow_y) + 0.004),
+		"brow_r": Vector3(-eye_x, brow_y, _face_z(-eye_x, brow_y) + 0.004),
 		"ear_l": Vector3(c.x + 0.42 * w, c.y + 0.40 * h, c.z),
 		"ear_r": Vector3(c.x - 0.42 * w, c.y + 0.40 * h, c.z),
 	}
@@ -240,7 +280,7 @@ func _head_bounds(head: Node3D) -> AABB:
 	var box := AABB()
 	var first := true
 	for child in head.get_children():
-		if child is MeshInstance3D and child.mesh != null:
+		if child is MeshInstance3D and child.mesh != null and String(child.name) == "Skull":
 			var mi: MeshInstance3D = child
 			var local: AABB = mi.transform * mi.mesh.get_aabb()
 			if first:
@@ -273,7 +313,12 @@ func _apply_rig() -> void:
 		var entry: Dictionary = rig[joint]
 		var off: Variant = entry.get("offset")
 		if off is Array and off.size() == 3:
+			var from: Vector3 = n.position
 			n.position += Vector3(float(off[0]), float(off[1]), float(off[2]))
+			if String(joint).begins_with("eye_") or String(joint).begins_with("brow_"):
+				# Slide OVER the face: moving an eye sideways used to leave it
+				# hanging in front of the cheek or sunk into it.
+				n.position.z += _face_z(n.position.x, n.position.y) - _face_z(from.x, from.y)
 		var scl: Variant = entry.get("scale")
 		if scl is Array and scl.size() == 3:
 			n.scale *= Vector3(float(scl[0]), float(scl[1]), float(scl[2]))
@@ -437,7 +482,7 @@ func _body_region() -> String:
 ## bare skin the 15-25% rule is about.
 const JRPG_BLOCK_PLAN := {
 	"hips": "fur", "belly": "fur", "chest": "fur",
-	"leg": "accent", "arm": "accent", "foot": "detail",
+	"leg": "accent", "arm": "accent", "foot": "detail", "forearm": "skin",
 }
 
 ## kemono lane: the base coat stays _body_region() over the whole body; only the
@@ -478,16 +523,44 @@ func _build_v2_blocking() -> void:
 	var body: Node3D = _refs["body"]
 	if _is_jrpg_lane():
 		# The "10" of 60/30/10 is trim, not a fourth garment: a belt at the
-		# tunic waist and a collar at the neck, both in `detail`.
-		_m(body, "Belt", _torus(0.185, 0.215), _mat("detail"), Vector3(0, 0.86, 0),
-				Vector3(4.0, 0, 0))
-		_m(body, "Collar", _torus(0.1, 0.128), _mat("detail"), Vector3(0, 1.235, 0.005),
-				Vector3(8.0, 0, 0))
+		# tunic waist and a collar at the neck, both in `detail`. Both are cut
+		# from the torso profile, so they fit it at every slider setting.
+		_m(body, "Belt", _torso_loft(0.775, 0.83, 0.8, "detail", 1.075, 2), _mat("detail"),
+				Vector3(0, 0.8 + _hip_lift, 0))
+		_m(body, "Collar", _torso_loft(1.20, 1.252, 1.25, "detail", 1.1, 4), _mat("detail"),
+				Vector3(0, 1.25 + _hip_lift, 0))
 	else:
 		# kemono.md's lighter block is "inner-muzzle + chest/belly" — the same
 		# region on both, which is why the muzzle and this share a palette cell.
-		_m(body, "Countershade", _sphere(0.16), _mat("innerMuzzle"),
-				Vector3(0, 0.93, 0.16), Vector3.ZERO, Vector3(0.8, 1.35, 0.42))
+		_m(body, "Countershade", _belly_patch("innerMuzzle"), _mat("innerMuzzle"),
+				Vector3(0, _hip_lift, 0))
+
+
+## The light chest-and-belly patch: the front of the torso surface itself, a
+## hair proud of it, with an oval outline.
+func _belly_patch(region: String) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var rows := 12
+	var cols := 8
+	var grid: Array = []
+	for i in range(rows + 1):
+		var y := lerpf(0.60, 1.17, float(i) / float(rows))
+		var r := _torso_ring(y)
+		var half := 0.92 * sqrt(maxf(1.0 - pow((y - 0.885) / 0.286, 2.0), 0.0))
+		var line: Array = []
+		for j in range(cols + 1):
+			var ang := lerpf(-half, half, float(j) / float(cols))
+			line.append(Vector3(sin(ang) * r.rx * 1.025, y, r.fwd + cos(ang) * r.rz * 1.03))
+		grid.append(line)
+	var uv := CharForgePalette.region_uv(region)
+	var color := CharForgePalette.region_color(config, region)
+	for i in range(rows):
+		for j in range(cols):
+			CharForgeLoft.quad(st, uv, color, grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j])
+	st.generate_normals()
+	return st.commit()
 
 
 ## Grades the CURRENTLY ASSEMBLED rig against its lane's colour-blocking rules.
@@ -737,26 +810,17 @@ func _build_body(rig: Node3D, family: String) -> void:
 			# that expression is the original 0.145 to the last float32 bit.
 			_m(body, "Panel", _box(Vector3(0.2, 0.16, 0.02)), _mat("accent"),
 					Vector3(0, 1.0 + _hip_lift, torso_z + 0.14 * torso_scale.z + 0.005))
+			# The waist joins the two chassis blocks (they used to float apart).
+			_m(body, "Waist", _cyl(0.09, 0.09, 0.2), _mat("detail"), Vector3(0, 0.735 + _hip_lift, 0))
 			_arm(body, 1.0, family)
 			_arm(body, -1.0, family)
 		_:
-			# Hips flare in X *and* Z — a curvy hip has to read from the side as
-			# well as the front — and the waist narrows in step, which is what
-			# makes this a RATIO rather than just "bigger hips".
-			var hips_scale := Vector3(lerpf(1.00, 1.30, curve), 0.8, lerpf(0.90, 1.10, curve))
-			var belly_r := lerpf(0.225, 0.185, curve)
-			# Chest volume grows in X/Z with a small forward bias: scaling a
-			# sphere about its own centre also grows it BACKWARD into the spine,
-			# which reads as a thicker ribcage instead of a fuller chest.
-			var chest_scale := Vector3(lerpf(0.95, 1.15, top), 0.9, lerpf(0.80, 0.96, top))
-			var chest_z := lerpf(-0.015, 0.015, top)
-			# Everything from the hips up rides on _hip_lift, so a longer leg
-			# raises the whole torso instead of burying the feet.
-			_m(body, "Hips", _sphere(0.2), _block_mat("hips"), Vector3(0, 0.62 + _hip_lift, 0), Vector3.ZERO, hips_scale)
+			# ONE continuous profile, cut into three blocks. The torso used to be
+			# three overlapping balls, which read as a snowman from every angle;
+			# the blocks survive because colour blocking assigns regions to them.
+			_build_torso(body, curve, top)
 			_leg(body, 1.0, family)
 			_leg(body, -1.0, family)
-			_m(body, "Belly", _capsule(belly_r, 0.5), _block_mat("belly"), Vector3(0, 0.85 + _hip_lift, 0.01))
-			_m(body, "Chest", _sphere(0.23), _block_mat("chest"), Vector3(0, 1.08 + _hip_lift, chest_z), Vector3.ZERO, chest_scale)
 			_arm(body, 1.0, family)
 			_arm(body, -1.0, family)
 
@@ -767,113 +831,199 @@ func _build_body(rig: Node3D, family: String) -> void:
 	if family == "slime":
 		neck_y = 0.95
 	else:
-		_m(body, "Neck", _cyl(0.085, 0.11, 0.18), bm, Vector3(0, neck_y, 0.01))
-	_refs["neck_top"] = _anchor(body, "NeckTop", Vector3(0, neck_y + 0.14, 0.02))
-	_refs["tail_mount"] = _anchor(body, "TailMount", Vector3(0, 0.62 + _hip_lift, -0.17))
-	_refs["wing_mount"] = _anchor(body, "WingMount", Vector3(0, 1.1 + _hip_lift, -0.17))
+		_m(body, "Neck", _cyl(0.058, 0.07, 0.16), bm, Vector3(0, neck_y + 0.02, 0.005))
+	# A big (chibi) head needs its chin lifted clear of the chest; a head at
+	# scale 1 sits directly on the neck.
+	var chin_lift: float = maxf(float(proportions.get("headScale", 1.0)) - 1.0, 0.0) * 0.06
+	_refs["neck_top"] = _anchor(body, "NeckTop", Vector3(0, neck_y + 0.10 + chin_lift, 0.015))
+	_refs["tail_mount"] = _anchor(body, "TailMount", Vector3(0, 0.62 + _hip_lift, -0.12))
+	_refs["wing_mount"] = _anchor(body, "WingMount", Vector3(0, 1.1 + _hip_lift, -0.11))
 	_refs["accessory_mount"] = _anchor(body, "AccessoryMount", Vector3(0, neck_y, 0))
-	_refs["chest_front"] = _anchor(body, "ChestFront", Vector3(0, 1.02 + _hip_lift, 0.19))
+	_refs["chest_front"] = _anchor(body, "ChestFront", Vector3(0, 1.02 + _hip_lift, _torso_z(0.0, 1.02)))
+
+
+## The torso silhouette: height, half-width, half-depth, forward offset, from
+## the crotch to the base of the neck. Every surface that has to SIT on the body
+## (belly patch, belt, markings) reads this through _torso_ring(), so nothing
+## floats in front of it or sinks into it when a slider moves.
+const TORSO_PROFILE := [
+	[0.46, 0.070, 0.070, 0.0], [0.50, 0.128, 0.108, 0.0],
+	[0.58, 0.172, 0.142, -0.004], [0.66, 0.178, 0.144, -0.004],
+	[0.74, 0.158, 0.130, 0.0], [0.84, 0.137, 0.114, 0.004],
+	[0.94, 0.146, 0.121, 0.009], [1.04, 0.166, 0.133, 0.012],
+	[1.12, 0.170, 0.124, 0.006], [1.19, 0.143, 0.101, 0.0],
+	[1.24, 0.092, 0.078, 0.0], [1.28, 0.045, 0.045, 0.0],
+]
+## Where the profile is cut: hips | belly | chest.
+const TORSO_CUTS := [0.46, 0.74, 0.94, 1.28]
+
+
+## The torso cross-section at height `y` (before the hip lift) under the current
+## curve / top / shoulder settings: {rx, rz, fwd}.
+func _torso_ring(y: float) -> Dictionary:
+	var row: Array = TORSO_PROFILE[0]
+	for i in range(TORSO_PROFILE.size() - 1):
+		var lo: Array = TORSO_PROFILE[i]
+		var hi: Array = TORSO_PROFILE[i + 1]
+		row = hi
+		if y <= hi[0]:
+			var t := clampf(inverse_lerp(lo[0], hi[0], y), 0.0, 1.0)
+			row = [y, lerpf(lo[1], hi[1], t), lerpf(lo[2], hi[2], t), lerpf(lo[3], hi[3], t)]
+			break
+	# -1..1, centred: 0 leaves the profile above untouched.
+	var c: float = config.body.curve * 2.0 - 1.0
+	var t2: float = config.body.top * 2.0 - 1.0
+	var hip := exp(-pow((y - 0.63) / 0.10, 2.0))
+	var waist := exp(-pow((y - 0.85) / 0.08, 2.0))
+	var chest := exp(-pow((y - 1.06) / 0.10, 2.0))
+	var shoulder: float = lerpf(1.0, clampf(float(proportions.get("shoulderHeadWidths", 1.0)), 0.8, 1.8), 0.22)
+	var broad := lerpf(1.0, shoulder, smoothstep(0.90, 1.08, y) * (1.0 - smoothstep(1.20, 1.28, y)))
+	return {
+		"rx": row[1] * broad * (1.0 + c * (0.15 * hip - 0.10 * waist) + t2 * 0.08 * chest),
+		"rz": row[2] * (1.0 + c * (0.12 * hip - 0.05 * waist) + t2 * 0.13 * chest),
+		"fwd": row[3] + t2 * 0.018 * chest,
+	}
+
+
+## Front surface of the torso at (x, y), before the hip lift.
+func _torso_z(x: float, y: float) -> float:
+	var r := _torso_ring(y)
+	var k := clampf(x / maxf(r.rx, 0.001), -0.98, 0.98)
+	return r.fwd + r.rz * sqrt(1.0 - k * k)
+
+
+func _torso_loft(from_y: float, to_y: float, origin_y: float, region: String,
+		grow: float = 1.0, steps: int = 6, cap: bool = false) -> ArrayMesh:
+	var sections: Array = []
+	for i in range(steps + 1):
+		var y := lerpf(from_y, to_y, float(i) / float(steps))
+		var r := _torso_ring(y)
+		sections.append({"z": y - origin_y, "y": -r.fwd, "rx": r.rx * grow, "ry": r.rz * grow})
+	return CharForgeLoft.column(sections, CharForgePalette.region_uv(region),
+			CharForgePalette.region_color(config, region), TORSO_SEGMENTS, cap)
+
+
+const TORSO_SEGMENTS := 20
+
+
+func _build_torso(body: Node3D, _curve: float, _top: float) -> void:
+	var blocks := [["Hips", "hips", 0.62], ["Belly", "belly", 0.85], ["Chest", "chest", 1.08]]
+	for i in range(blocks.size()):
+		var region := _block_region(blocks[i][1])
+		_m(body, blocks[i][0],
+				_torso_loft(TORSO_CUTS[i], TORSO_CUTS[i + 1], blocks[i][2], region, 1.0, 6, i == 0),
+				_mat(region), Vector3(0, blocks[i][2] + _hip_lift, 0))
+	if _is_jrpg_lane():
+		# The tunic hangs over the trousers, so the garment reads as clothing.
+		var hem_uv := CharForgePalette.region_uv("fur")
+		var hem_color := CharForgePalette.region_color(config, "fur")
+		var hip := _torso_ring(0.66)
+		_m(body, "Hem", CharForgeLoft.column([
+				{"z": -0.20, "rx": hip.rx * 1.22, "ry": hip.rz * 1.28},
+				{"z": -0.10, "rx": hip.rx * 1.12, "ry": hip.rz * 1.15},
+				{"z": 0.0, "rx": hip.rx * 1.0, "ry": hip.rz * 1.0}], hem_uv, hem_color, TORSO_SEGMENTS, true),
+				_mat("fur"), Vector3(0, 0.66 + _hip_lift, 0))
+
+
+## A tapered limb segment from `a` to `b` (radius ra -> rb). Segments share their
+## end points and a joint ball covers each one, so a limb cannot come apart: the
+## old arm placed every piece from its own literals, and the pieces drifted.
+func _segment(parent: Node3D, seg_name: String, a: Vector3, b: Vector3,
+		ra: float, rb: float, mat: Material) -> MeshInstance3D:
+	var mi := _m(parent, seg_name, _cyl(ra, rb, a.distance_to(b)), mat, (a + b) * 0.5)
+	mi.quaternion = Quaternion(Vector3.UP, (a - b).normalized())
+	return mi
+
+
+## Half the distance between the feet, shared by legs, hooves, cuffs and socks.
+const LEG_X := 0.092
 
 
 func _leg(body: Node3D, side: float, family: String) -> void:
 	var suffix := "L" if side > 0.0 else "R"
-	var bm := _mat(_body_region())
-	if bool(proportions.get("digitigrade", false)) and family not in \
-			["equine", "cervine", "bovine", "caprine", "suid"]:
-		_build_digitigrade_leg(body, side, suffix, bm)
+	if bool(proportions.get("digitigrade", false)) and family not in HOOFED_FAMILIES:
+		_build_digitigrade_leg(body, side, suffix, _mat(_body_region()))
 		return
-	# The leg grows from a FIXED FOOT upward: height 0.5*len, centre at
-	# 0.07 + 0.25*len (its bottom stays at 0.07). At len 1.0 that is the original
-	# capsule(0.09, 0.5) at y 0.32 exactly. Girth scales the radius only, so
-	# length and thickness stay independent knobs.
-	_m(body, "Leg" + suffix, _capsule(0.09 * _limb_girth, NOMINAL_LEG_HEIGHT * _leg_len),
-			_block_mat("leg"), Vector3(side * 0.13, 0.07 + 0.25 * _leg_len, 0))
-	match family:
-		"equine", "cervine", "bovine", "caprine", "suid":
-			# A hoof is never a sock, so a hoofed kemono gets its sock block as a
-			# real fetlock cuff above the hoof rather than by recolouring it.
-			if _is_v2() and not _is_jrpg_lane():
-				_m(body, "Fetlock" + suffix, _cyl(0.088, 0.094, 0.12), _block_mat("fetlock"),
-						Vector3(side * 0.13, 0.145, 0.005))
-			_m(body, "Hoof" + suffix, _cyl(0.075, 0.085, 0.09), _mat("line"), Vector3(side * 0.13, 0.045, 0.015))
-		_:
-			_m(body, "Foot" + suffix, _sphere(0.085), _block_mat("foot"), Vector3(side * 0.13, 0.06, 0.05), Vector3.ZERO, Vector3(1.0, 0.6, 1.5))
+	# The leg grows from a FIXED FOOT upward (its bottom stays at 0.07), and its
+	# top always ends inside the hips. Girth scales the radius only.
+	_m(body, "Leg" + suffix, _cyl(0.088 * _limb_girth, 0.052 * _limb_girth, NOMINAL_LEG_HEIGHT * _leg_len),
+			_block_mat("leg"), Vector3(side * LEG_X, 0.07 + 0.25 * _leg_len, 0))
+	if family in HOOFED_FAMILIES:
+		# A hoof is never a sock, so a hoofed kemono gets its sock block as a
+		# real fetlock cuff above the hoof rather than by recolouring it.
+		if _is_v2() and not _is_jrpg_lane():
+			_m(body, "Fetlock" + suffix, _cyl(0.062, 0.078, 0.12), _block_mat("fetlock"),
+					Vector3(side * LEG_X, 0.135, 0.002))
+		_m(body, "Hoof" + suffix, _cyl(0.062, 0.078, 0.09), _mat("line"), Vector3(side * LEG_X, 0.045, 0.012))
+	else:
+		_m(body, "Foot" + suffix, _sphere(0.072), _block_mat("foot"), Vector3(side * LEG_X, 0.045, 0.035),
+				Vector3.ZERO, Vector3(0.95, 0.62, 1.55))
 
 
-## DIGITIGRADE leg (kemono.md: "limbs taper, mitt hands, DIGITIGRADE legs").
-## Three segments — a forward-raked thigh, a back-raked shin and a raised
-## ankle standing on the toes — which is what actually reads as digitigrade;
-## a single angled capsule does not.
+## DIGITIGRADE leg (kemono.md: "limbs taper, mitt hands, DIGITIGRADE legs"): a
+## forward-raked thigh, a back-raked shin and a raised hock standing on the toes.
+## One joint chain, so every length keeps the segments connected.
 func _build_digitigrade_leg(body: Node3D, side: float, suffix: String, bm: Material) -> void:
-	var taper: float = clampf(float(proportions.get("limbTaper", 0.7)), 0.3, 1.0)
-	var x := side * 0.13
-	# Three segments, all stretched by the SAME leg-length factor and each
-	# re-centred about the ankle so the raked thigh/shin angles hold their shape.
-	# Scaling only the thigh (or only the heights, without moving the centres)
-	# pulls the chain apart and the pose stops reading as digitigrade. At
-	# _leg_len 1.0 every literal below is the original one.
+	var x := side * LEG_X
 	var l := _leg_len
-	_m(body, "Thigh" + suffix, _capsule(0.095 * _limb_girth, 0.26 * l), bm,
-			Vector3(x, 0.11 + 0.37 * l, 0.02), Vector3(16.0, 0, side * -4.0))
-	_m(body, "Shin" + suffix, _capsule(0.095 * taper * _limb_girth, 0.26 * l), bm,
-			Vector3(x, 0.11 + 0.16 * l, -0.05), Vector3(-22.0, 0, 0))
-	# Ankle + paw carry the "shin/foot" half of the kemono sock block.
-	_m(body, "Ankle" + suffix, _capsule(0.075 * taper * _limb_girth, 0.17 * l), _block_mat("ankle"),
-			Vector3(x, 0.11 * l, 0.01), Vector3(16.0, 0, 0))
+	var g := _limb_girth
+	var hip := Vector3(x, 0.10 + 0.48 * l, 0.0)
+	var knee := Vector3(x * 1.08, 0.10 + 0.24 * l, 0.062)
+	var hock := Vector3(x * 1.08, 0.05 + 0.12 * l, -0.055)
+	var toes := Vector3(x * 1.08, 0.045, 0.02)
+	var sock := _block_mat("ankle")
+	_m(body, "Hip" + suffix, _sphere(0.088 * g), bm, hip)
+	_segment(body, "Thigh" + suffix, hip, knee, 0.088 * g, 0.060 * g, bm)
+	_m(body, "Knee" + suffix, _sphere(0.060 * g), bm, knee)
+	_segment(body, "Shin" + suffix, knee, hock, 0.060 * g, 0.040 * g, bm)
+	_m(body, "Hock" + suffix, _sphere(0.041 * g), sock, hock)
+	_segment(body, "Ankle" + suffix, hock, toes, 0.041 * g, 0.044 * g, sock)
 	# The paw: a short pad standing on the toes rather than a flat foot.
-	_m(body, "Paw" + suffix, _sphere(0.075), _block_mat("paw"),
-			Vector3(x, 0.035, 0.07), Vector3.ZERO, Vector3(1.0, 0.55, 1.6))
+	_m(body, "Paw" + suffix, _sphere(0.064), _block_mat("paw"),
+			Vector3(x * 1.08, 0.036, 0.058), Vector3.ZERO, Vector3(1.0, 0.58, 1.45))
 
 
+## The arm: shoulder -> elbow -> wrist -> hand, one chain in a relaxed A-pose.
+##
+## It hangs from a FIXED shoulder set into the chest, so length reaches further
+## down and never lifts the arm out of its socket. The previous version rotated
+## the sleeve with its lower end INWARD while placing the forearm and hand
+## OUTWARD, which is why every character had detached, broken-looking arms.
 func _arm(body: Node3D, side: float, family: String) -> void:
 	var suffix := "L" if side > 0.0 else "R"
-	var arm_mat := _block_mat("arm")
-	if family == "robot":
-		arm_mat = _mat("detail")
-	# jrpg-bases.md: shoulders 1.5-1.7 head-widths on heroic builds; the arm
-	# root rides outward with them. `legacy` reports 1.0 => the original x.
-	var shoulder: float = clampf(float(proportions.get("shoulderHeadWidths", 1.0)) , 0.8, 1.8)
+	var is_robot := family == "robot"
+	var upper_mat := _mat("detail") if is_robot else _block_mat("arm")
+	var lower_mat := _mat("detail") if is_robot else _block_mat("forearm")
 	var taper: float = clampf(float(proportions.get("limbTaper", 1.0)), 0.3, 1.0)
-	var arm_x := 0.3 * lerpf(1.0, shoulder, 0.35)
-	# Girth thickens the arm; length hangs it from a FIXED SHOULDER so a longer
-	# arm reaches further down rather than lifting out of the shoulder socket.
-	# The shoulder pivots are the pre-axis tops: 1.14 (single-capsule arm) and
-	# 1.12 (the JRPG sleeve/forearm split). Every expression below is the
-	# original literal at _arm_len 1.0.
-	var arm_r := 0.07 * lerpf(1.0, taper, 0.4) * _limb_girth
+	var shoulder: float = lerpf(1.0, clampf(float(proportions.get("shoulderHeadWidths", 1.0)), 0.8, 1.8), 0.22)
 	var a := _arm_len
-	# The whole arm rides the torso lift too — the shoulder is part of the chest.
-	var shoulder_y := 1.14 + _hip_lift
-	var jrpg_shoulder_y := 1.12 + _hip_lift
-	if _is_jrpg_lane():
-		# Short sleeve + bare forearm. The split exists for the blocking rule,
-		# not for detail: with the whole arm sleeved a clothed hero shows only
-		# neck and hands, which lands UNDER jrpg-bases.md's 15-25% skin band —
-		# a bare forearm is the standard way that band is met.
-		_m(body, "Arm" + suffix, _capsule(arm_r, 0.26 * a), arm_mat,
-				Vector3(side * arm_x, jrpg_shoulder_y - 0.13 * a, 0.01), Vector3(0, 0, side * -14.0))
-		_m(body, "Forearm" + suffix, _capsule(arm_r * 0.9, 0.24 * a), _mat(_body_region()),
-				Vector3(side * (arm_x + 0.03), jrpg_shoulder_y - 0.34 * a, 0.015), Vector3(0, 0, side * -14.0))
-	else:
-		_m(body, "Arm" + suffix, _capsule(arm_r, 0.44 * a), arm_mat,
-				Vector3(side * arm_x, shoulder_y - 0.22 * a, 0.01), Vector3(0, 0, side * -14.0))
-	# jrpg-bases.md hands 1.4-1.6x; kemono "mitt hands" land on the same knob.
-	# The glove half of the kemono sock block rides here; the JRPG hand has no
-	# entry in the plan, so it stays the bare skin the 15-25% rule counts.
-	var hand_mat := _block_mat("hand")
+	var g := _limb_girth
+	var r_shoulder := 0.060 * g
+	var r_elbow := 0.050 * lerpf(1.0, taper, 0.3) * g
+	var r_wrist := 0.044 * lerpf(1.0, taper, 0.4) * g
+
+	var root := Vector3(side * (0.262 if is_robot else 0.150 * shoulder), 1.118 + _hip_lift, 0.0)
+	var elbow := root + Vector3(side * 0.056, -0.205, -0.012) * a
+	var wrist := elbow + Vector3(side * 0.030, -0.200, 0.045) * a
+	_m(body, "Shoulder" + suffix, _sphere(r_shoulder), upper_mat, root)
+	_segment(body, "Arm" + suffix, root, elbow, r_shoulder, r_elbow, upper_mat)
+	_m(body, "Elbow" + suffix, _sphere(r_elbow), lower_mat, elbow)
+	_segment(body, "Forearm" + suffix, elbow, wrist, r_elbow, r_wrist, lower_mat)
+
+	# jrpg-bases.md hands 1.4-1.6x; kemono "mitt hands" land on the same knob. The
+	# hand keeps its OWN size (handScale): limb girth is arms and legs, so a
+	# thick-limbed character does not get balloon hands.
 	var hand_scale: float = clampf(float(proportions.get("handScale", 1.0)), 0.9, 1.6)
-	# The hand follows the wrist down as the arm lengthens. Both lanes put the
-	# wrist at shoulder - 0.44*len, which is 0.68 at len 1.0 either way. The hand
-	# keeps its OWN size knob (handScale) — limb girth is arms and legs, not
-	# extremities, so a thick-limbed character does not get balloon hands.
-	# NOTE the two different coefficients: the JRPG wrist sits flush at the
-	# forearm's end (1.12 - 0.44) while the single-capsule arm's hand hangs 0.02
-	# BELOW the capsule bottom (1.14 - 0.44 - 0.02). Both evaluate to the
-	# original 0.68 at len 1.0; using one coefficient for both silently moves the
-	# hand 2 cm on every non-JRPG character.
-	var wrist_y := (jrpg_shoulder_y - 0.44 * a) if _is_jrpg_lane() else (shoulder_y - 0.46 * a)
-	_m(body, "Hand" + suffix, _sphere(0.07 * hand_scale), hand_mat,
-			Vector3(side * (arm_x + 0.06), wrist_y, 0.02))
+	var hand_r := 0.047 * hand_scale
+	var along := (wrist - elbow).normalized()
+	var hand_pos := wrist + along * hand_r * 0.72
+	var hand := _m(body, "Hand" + suffix, _sphere(hand_r), _block_mat("hand"), hand_pos,
+			Vector3.ZERO, Vector3(0.78, 1.18, 0.98))
+	hand.quaternion = Quaternion(Vector3.DOWN, along)
+	hand.scale = Vector3(0.78, 1.18, 0.98)
+	_m(body, "Thumb" + suffix, _sphere(hand_r * 0.42), _block_mat("hand"),
+			hand_pos + Vector3(-side * hand_r * 0.25, hand_r * 0.15, hand_r * 0.85),
+			Vector3(28.0, 0, 0), Vector3(0.85, 1.35, 0.85))
 
 
 # =============================================================================
@@ -897,7 +1047,7 @@ func _head_spec(family: String) -> Dictionary:
 		"dragon":
 			return {"skull": "sphere", "skull_s": Vector3(1.05, 0.92, 1.12), "muzzle": "box", "mlen": 1.25, "mwide": 1.0, "ears": "fin", "eyes": "front", "eye_s": 1.0, "horns": "curved", "extras": ["nose", "brow_ridge", "spikes"]}
 		"dino":
-			return {"skull": "box", "skull_s": Vector3(0.95, 0.9, 1.15), "muzzle": "wide", "mlen": 1.35, "mwide": 1.15, "ears": "none", "eyes": "front", "eye_s": 0.8, "horns": "none", "extras": ["brow_ridge", "teeth"]}
+			return {"skull": "sphere", "skull_s": Vector3(1.0, 0.9, 1.16), "muzzle": "wide", "mlen": 1.35, "mwide": 1.15, "ears": "none", "eyes": "front", "eye_s": 0.8, "horns": "none", "extras": ["brow_ridge", "teeth"]}
 		"kobold":
 			return {"skull": "sphere", "skull_s": Vector3(0.88, 0.85, 0.9), "muzzle": "box", "mlen": 0.65, "mwide": 0.85, "ears": "big", "eyes": "front", "eye_s": 1.3, "horns": "stubs", "extras": ["nose"]}
 		"gryphon":
@@ -990,6 +1140,7 @@ func _build_head(neck_top: Node3D, family: String) -> void:
 			_m(head, "Skull", _sphere(0.17), head_mat, Vector3(0, 0.08, 0), Vector3.ZERO, skull_s)
 
 	_build_muzzle(head, spec, family)
+	_collect_face_surface(head)
 	_build_jaw(head, spec, family)
 	_build_eyes(head, spec)
 	_build_brows(head, spec)
@@ -1010,10 +1161,16 @@ func _build_head(neck_top: Node3D, family: String) -> void:
 	for extra in spec.extras:
 		_build_extra(head, extra, spec)
 
-	# Blush discs — hidden except for the embarrassed expression.
+	# Blush — hidden except for the embarrassed expression.
 	var blush := _anchor(head, "Blush", Vector3.ZERO)
-	_m(blush, "BlushL", _sphere(0.035), _blush_mat, Vector3(0.1, -0.01, 0.13), Vector3.ZERO, Vector3(1.0, 0.6, 0.5))
-	_m(blush, "BlushR", _sphere(0.035), _blush_mat, Vector3(-0.1, -0.01, 0.13), Vector3.ZERO, Vector3(1.0, 0.6, 0.5))
+	var eye_ref: Node3D = _refs.get("eye_l")
+	var blush_x := 0.1
+	var blush_y := 0.0
+	if eye_ref != null and eye_ref != _refs.get("eye_r"):
+		blush_x = clampf(absf(eye_ref.position.x) * 1.12, 0.07, 0.115)
+		blush_y = eye_ref.position.y - 0.062
+	_m(blush, "BlushL", _face_patch(blush_x, blush_y, 0.032, 0.017, 0.006), _blush_mat, Vector3.ZERO)
+	_m(blush, "BlushR", _face_patch(-blush_x, blush_y, 0.032, 0.017, 0.006), _blush_mat, Vector3.ZERO)
 	blush.visible = false
 	_refs["blush"] = blush
 
@@ -1055,18 +1212,22 @@ func _build_v2_muzzle(head: Node3D, spec: Dictionary) -> void:
 	var half_width: float = SKULL_RADIUS * width_ratio * float(spec.mwide)
 	var half_height: float = half_width * 0.74
 	var taper: float = float(proportions.get("muzzleTaper", 0.4))
-	var region := _body_region()
+	# The whole muzzle is the light block. As a small lump under a coat-coloured
+	# muzzle it read as a stray tooth and hid the mouth line on dark coats.
+	var region := "innerMuzzle"
 
-	var mesh := CharForgeLoft.muzzle(depth, half_width, half_height, taper,
+	var mesh := CharForgeLoft.muzzle(depth + SKULL_RADIUS * 0.22, half_width, half_height, taper,
 			CharForgePalette.region_uv(region), CharForgePalette.region_color(config, region))
-	var muzzle := _m(head, "Muzzle", mesh, _mat(region), Vector3(0, -0.012, SKULL_RADIUS * 0.72))
+	# Rooted well inside the skull, so the cheeks swallow its open back edge.
+	var muzzle := _m(head, "Muzzle", mesh, _mat(region), Vector3(0, -0.012, SKULL_RADIUS * 0.5))
 	_refs["muzzle"] = muzzle
+	_refs["muzzle_half"] = Vector2(half_width, half_height)
 
 	var inner := CharForgeLoft.muzzle(depth * 0.92, half_width * 0.62, half_height * 0.42,
 			taper, CharForgePalette.region_uv("innerMuzzle"),
 			CharForgePalette.region_color(config, "innerMuzzle"))
 	_m(head, "InnerMuzzle", inner, _mat("innerMuzzle"),
-			Vector3(0, -0.012 - half_height * 0.42, SKULL_RADIUS * 0.72 + 0.002))
+			Vector3(0, -0.012 - half_height * 0.62, SKULL_RADIUS * 0.72 - 0.012))
 
 
 func _build_muzzle(head: Node3D, spec: Dictionary, family: String) -> void:
@@ -1079,25 +1240,115 @@ func _build_muzzle(head: Node3D, spec: Dictionary, family: String) -> void:
 		_build_v2_muzzle(head, spec)
 		return
 	match spec.muzzle:
-		"box":
-			_m(head, "Muzzle", _box(Vector3(0.16 * wide, 0.1, 0.16 * length)), bm, Vector3(0, -0.01, 0.14 + 0.07 * length))
-		"cyl":
-			_m(head, "Muzzle", _cyl(0.055 * wide, 0.08 * wide, 0.2 * length), bm,
-					Vector3(0, -0.005, 0.13 + 0.09 * length), Vector3(97, 0, 0))
-		"cone":
-			_m(head, "Muzzle", _cyl(0.015, 0.08 * wide, 0.2 * length), bm,
-					Vector3(0, -0.01, 0.13 + 0.09 * length), Vector3(95, 0, 0))
-		"wide":
-			_m(head, "Muzzle", _box(Vector3(0.2 * wide, 0.12, 0.16 * length)), bm, Vector3(0, -0.03, 0.13 + 0.07 * length))
-		"flat":
-			_m(head, "Muzzle", _box(Vector3(0.15 * wide, 0.1, 0.1 * length)), bm, Vector3(0, -0.02, 0.14))
+		"box", "wide", "flat", "cyl", "cone":
+			# Same plush loft as the v2 heads, at this family's own length.
+			var round_snout: bool = spec.muzzle in ["cyl", "cone"]
+			var half := Vector2(0.088 * wide, 0.058) if not round_snout else Vector2(0.078 * wide, 0.062)
+			if spec.muzzle == "wide":
+				half.y = 0.066
+			var region := _body_region()
+			_m(head, "Muzzle", CharForgeLoft.muzzle(0.055 + 0.13 * length, half.x, half.y,
+					0.42 if round_snout else 0.26, CharForgePalette.region_uv(region),
+					CharForgePalette.region_color(config, region)), bm, Vector3(0, -0.012, SKULL_RADIUS * 0.68))
+			_refs["muzzle_half"] = half
 		"beak":
-			_m(head, "Beak", _prism(Vector3(0.09 * wide, 0.16 * length, 0.08)), _mat("detail"),
-					Vector3(0, -0.005, 0.16 + 0.05 * length), Vector3(90, 0, 0))
+			_m(head, "Beak", _cyl(0.004, 0.062 * wide, 0.16 * length), _mat("detail"),
+					Vector3(0, 0.0, 0.135 + 0.075 * length), Vector3(98, 0, 0), Vector3(1.0, 1.0, 0.8))
 		"grille":
 			_m(head, "Grille", _box(Vector3(0.16, 0.07, 0.05)), _mat("line"), Vector3(0, -0.06, 0.15))
 		_:
 			pass
+
+
+# --- FACE SURFACE ------------------------------------------------------------
+# Every facial feature is placed by casting a ray at the head that was actually
+# built, never from a literal z. The literals only fitted one head shape: on
+# every other one the nose hung in front of the muzzle, the brows were slabs
+# beside the temples, and the mouth was a box under the chin.
+
+var _face_shapes: Array = []
+
+
+func _collect_face_surface(head: Node3D) -> void:
+	_face_shapes.clear()
+	for child in head.get_children():
+		if child is MeshInstance3D and (child as MeshInstance3D).mesh != null:
+			var tri := (child as MeshInstance3D).mesh.generate_triangle_mesh()
+			if tri != null:
+				_face_shapes.append([tri, (child as MeshInstance3D).transform])
+
+
+## The front-most z of the head at (x, y), in head space.
+func _face_z(x: float, y: float) -> float:
+	var best := -INF
+	for shape in _face_shapes:
+		var inv: Transform3D = (shape[1] as Transform3D).affine_inverse()
+		var hit: Dictionary = (shape[0] as TriangleMesh).intersect_ray(
+				inv * Vector3(x, y, 1.0), (inv.basis * Vector3(0, 0, -1)).normalized())
+		if not hit.is_empty():
+			best = maxf(best, ((shape[1] as Transform3D) * (hit.position as Vector3)).z)
+	return best if best > -INF else 0.03
+
+
+## The top of the head above `x`, in head space.
+func _head_top(x: float) -> float:
+	var best := -INF
+	for shape in _face_shapes:
+		var inv: Transform3D = (shape[1] as Transform3D).affine_inverse()
+		var hit: Dictionary = (shape[0] as TriangleMesh).intersect_ray(
+				inv * Vector3(x, 1.0, 0.0), (inv.basis * Vector3.DOWN).normalized())
+		if not hit.is_empty():
+			best = maxf(best, ((shape[1] as Transform3D) * (hit.position as Vector3)).y)
+	return best if best > -INF else 0.17
+
+
+## The smoothed outward direction of the face at (x, y).
+func _face_normal(x: float, y: float) -> Vector3:
+	var e := 0.022
+	return Vector3((_face_z(x - e, y) - _face_z(x + e, y)) / (2.0 * e),
+			(_face_z(x, y - e) - _face_z(x, y + e)) / (2.0 * e), 1.0).normalized()
+
+
+## An oval patch of the face surface itself, `lift` proud of it: blush, eye
+## masks and anything else that is painted on rather than stuck on.
+func _face_patch(cx: float, cy: float, rx: float, ry: float, lift: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var rings := 5
+	var segs := 18
+	var center := Vector3(cx, cy, _face_z(cx, cy) + lift)
+	var prev: Array = []
+	for r in range(1, rings + 1):
+		var ring: Array = []
+		for i in range(segs):
+			var a := TAU * float(i) / float(segs)
+			var k := float(r) / float(rings)
+			var x := cx + cos(a) * rx * k
+			var y := cy + sin(a) * ry * k
+			ring.append(Vector3(x, y, _face_z(x, y) + lift))
+		for i in range(segs):
+			var n := (i + 1) % segs
+			if prev.is_empty():
+				CharForgeLoft.triangle(st, Vector2.ZERO, Color.WHITE, center, ring[i], ring[n])
+			else:
+				CharForgeLoft.quad(st, Vector2.ZERO, Color.WHITE, prev[i], ring[i], ring[n], prev[n])
+		prev = ring
+	st.generate_normals()
+	return st.commit()
+
+
+## A flat ribbon through `points` (left to right), `widths` thick, facing +Z.
+func _ribbon(points: Array, widths: Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(points.size() - 1):
+		var up0 := Vector3(0, widths[i] * 0.5, 0)
+		var up1 := Vector3(0, widths[i + 1] * 0.5, 0)
+		CharForgeLoft.quad(st, Vector2.ZERO, Color.WHITE,
+				points[i] - up0, points[i + 1] - up1, points[i + 1] + up1, points[i] + up0)
+	st.generate_normals()
+	return st.commit()
 
 
 func _build_jaw(head: Node3D, spec: Dictionary, family: String) -> void:
@@ -1107,15 +1358,126 @@ func _build_jaw(head: Node3D, spec: Dictionary, family: String) -> void:
 	var length := maxf(_muzzle_len(spec), 0.3)
 	match spec.muzzle:
 		"beak":
-			_m(jaw, "LowerBeak", _prism(Vector3(0.07, 0.1 * length, 0.05)), _mat("detail"),
-					Vector3(0, -0.015, 0.13), Vector3(-90, 0, 180))
+			_m(jaw, "LowerBeak", _cyl(0.004, 0.034, 0.1 * length), _mat("detail"),
+					Vector3(0, 0.03, 0.12 + 0.045 * length), Vector3(92, 0, 0), Vector3(1.0, 1.0, 0.6))
+			return
+		"grille":
+			_m(jaw, "LowerJaw", _box(Vector3(0.15, 0.03, 0.05)), _mat("detail"), Vector3(0, -0.02, 0.115))
+			return
 		"none":
-			_m(jaw, "LowerJaw", _box(Vector3(0.1, 0.035, 0.09)), bm, Vector3(0, -0.015, 0.1))
+			pass
 		_:
-			_m(jaw, "LowerJaw", _box(Vector3(0.12 * spec.mwide, 0.04, 0.14 * length)), bm,
-					Vector3(0, -0.02, 0.06 + 0.06 * length))
-	# Mouth interior — revealed as the jaw opens.
-	_m(jaw, "Mouth", _box(Vector3(0.08, 0.025, 0.06)), _mat("line"), Vector3(0, 0.005, 0.08))
+			if not _is_v2():
+				_m(jaw, "LowerJaw", _sphere(0.06), bm, Vector3(0, -0.012, 0.06 + 0.05 * length),
+						Vector3.ZERO, Vector3(spec.mwide, 0.45, 0.9 + 0.9 * length))
+	_build_mouth(head, spec)
+
+
+const MOUTH_COLS := 14
+const MOUTH_ROWS := 10
+## How proud of the skin the mouth is drawn; clears the facets between samples.
+const MOUTH_LIFT := 0.005
+
+
+## The mouth: one shape drawn on the face, with a curve (smile / frown) from the
+## expression and an opening from the lip-sync amplitude. The face heights under
+## it are sampled once here, so redrawing it while someone talks is cheap.
+func _build_mouth(head: Node3D, spec: Dictionary) -> void:
+	var half_w := 0.046
+	var y := -0.022
+	if "wide_mouth" in spec.extras:
+		half_w = 0.105
+		y = 0.0
+	elif _refs.has("muzzle_half"):
+		var half: Vector2 = _refs["muzzle_half"]
+		half_w = clampf(half.x * 0.6, 0.032, 0.07)
+		y = -0.012 - half.y * 0.32
+	elif spec.muzzle != "none":
+		half_w = 0.045 * clampf(float(spec.mwide), 0.8, 1.3)
+		y = -0.032
+	var span := Vector2(half_w * 1.45, 0.062)
+	var grid := PackedFloat32Array()
+	for r in range(MOUTH_ROWS + 1):
+		for c in range(MOUTH_COLS + 1):
+			grid.append(_face_z(lerpf(-span.x, span.x, float(c) / MOUTH_COLS),
+					y + lerpf(-span.y, span.y * 0.6, float(r) / MOUTH_ROWS)))
+	var mouth := _anchor(head, "Mouth", Vector3(0, y, 0))
+	_m(mouth, "Line", ArrayMesh.new(), _mat("line"), Vector3.ZERO)
+	_m(mouth, "Tongue", ArrayMesh.new(), _blush_mat, Vector3.ZERO)
+	_refs["mouth"] = mouth
+	_refs["mouth_shape"] = {"y": y, "half_w": half_w, "span": span, "grid": grid,
+			"cat": spec.muzzle not in ["none", "beak", "grille"]}
+
+
+func _mouth_z(shape: Dictionary, x: float, y: float) -> float:
+	var span: Vector2 = shape.span
+	var fx := clampf(inverse_lerp(-span.x, span.x, x), 0.0, 1.0) * MOUTH_COLS
+	var fy := clampf(inverse_lerp(-span.y, span.y * 0.6, y), 0.0, 1.0) * MOUTH_ROWS
+	var c := mini(int(fx), MOUTH_COLS - 1)
+	var r := mini(int(fy), MOUTH_ROWS - 1)
+	var g: PackedFloat32Array = shape.grid
+	var w := MOUTH_COLS + 1
+	return lerpf(lerpf(g[r * w + c], g[r * w + c + 1], fx - c),
+			lerpf(g[(r + 1) * w + c], g[(r + 1) * w + c + 1], fx - c), fy - r)
+
+
+## Redraws the mouth for the current expression and openness.
+func _draw_mouth() -> void:
+	var mouth: Node3D = _refs.get("mouth")
+	if mouth == null:
+		return
+	var shape: Dictionary = _refs["mouth_shape"]
+	var curve: float = _expr("mouth", 0.0)
+	var wave: float = _expr("mouth_wave", 0.0)
+	var skew: float = _expr("mouth_skew", 0.0)
+	var half_w: float = shape.half_w * float(_expr("mouth_w", 1.0))
+	var open := clampf(openness * 0.9 + float(_expr("jaw_base", 0.0)) * 0.55, 0.0, 1.0)
+	var thick := 0.0075
+	var steps := 18
+	var top: Array = []
+	var low: Array = []
+	var tongue: Array = []
+	for i in range(steps + 1):
+		var u := lerpf(-1.0, 1.0, float(i) / steps)
+		var x := u * half_w
+		var y := curve * 0.017 * (absf(u) ** 1.8 - 0.45) + skew * 0.012 * u + wave * 0.005 * sin(u * 9.0)
+		if bool(shape.cat) and curve > -0.2 and wave == 0.0:
+			# The little dip under the nose that makes an animal mouth.
+			y += 0.006 * exp(-pow(u / 0.2, 2.0)) * (1.0 - open)
+		var round_off := sqrt(maxf(1.0 - u * u, 0.0))
+		var drop := thick * (0.45 + 0.55 * round_off) + open * 0.046 * round_off
+		var y_low := maxf(y - drop, -shape.span.y)
+		top.append(Vector3(x, y, _mouth_z(shape, x, y) + MOUTH_LIFT))
+		low.append(Vector3(x, y_low, _mouth_z(shape, x, y_low) + MOUTH_LIFT))
+		var y_t := maxf(y_low + open * 0.02 * round_off, y_low)
+		tongue.append(Vector3(x * 0.72, y_t, _mouth_z(shape, x * 0.72, y_t) + MOUTH_LIFT + 0.002))
+	(mouth.get_node("Line") as MeshInstance3D).mesh = _strip(low, top)
+	var tongue_mesh := mouth.get_node("Tongue") as MeshInstance3D
+	tongue_mesh.visible = open > 0.22
+	if tongue_mesh.visible:
+		var under: Array = []
+		for i in range(steps + 1):
+			var x2: float = tongue[i].x
+			var y2: float = lerpf(low[i].y, tongue[i].y, 0.12)
+			under.append(Vector3(x2, y2, _mouth_z(shape, x2, y2) + MOUTH_LIFT + 0.002))
+		tongue_mesh.mesh = _strip(under, tongue)
+
+
+## Surface between two left-to-right point rows, subdivided so it follows the
+## face instead of cutting through it.
+func _strip(low: Array, top: Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(low.size() - 1):
+		var mid0: Vector3 = (low[i] + top[i]) * 0.5
+		var mid1: Vector3 = (low[i + 1] + top[i + 1]) * 0.5
+		if _refs.has("mouth_shape"):
+			mid0.z = maxf(mid0.z, _mouth_z(_refs["mouth_shape"], mid0.x, mid0.y) + MOUTH_LIFT)
+			mid1.z = maxf(mid1.z, _mouth_z(_refs["mouth_shape"], mid1.x, mid1.y) + MOUTH_LIFT)
+		CharForgeLoft.quad(st, Vector2.ZERO, Color.WHITE, low[i], low[i + 1], mid1, mid0)
+		CharForgeLoft.quad(st, Vector2.ZERO, Color.WHITE, mid0, mid1, top[i + 1], top[i])
+	st.generate_normals()
+	return st.commit()
 
 
 ## V2 eyes: sized and placed from the proportion row rather than from a fixed
@@ -1128,34 +1490,26 @@ func _build_v2_eyes(head: Node3D, spec: Dictionary) -> void:
 	var half_width: float = float(layout.halfWidth)
 	var center_x: float = float(layout.centerX)
 	var eye_y: float = HEAD_CROWN_Y - float(proportions.get("eyeLineRatio", 0.56)) * HEAD_DEPTH
-	# Sit the eye on the skull surface at that height (never floating in front).
-	var offset := clampf(eye_y - 0.08, -SKULL_RADIUS, SKULL_RADIUS)
-	var eye_z: float = sqrt(maxf(SKULL_RADIUS * SKULL_RADIUS - offset * offset, 0.0)) * 0.86
 	var tilt: float = float(proportions.get("eyeTiltDeg", 6.0))
 	var iris_fill: float = float(proportions.get("irisFill", 0.85))
 	var lid_angle: float = float(proportions.get("upperLidAngleDeg", 12.0))
 
 	for side in [1.0, -1.0]:
 		var suffix := "L" if side > 0.0 else "R"
-		var eye := _anchor(head, "Eye" + suffix, Vector3(side * center_x, eye_y, eye_z))
-		# Inward tilt: the outer corner rides higher than the inner one.
-		eye.rotation_degrees = Vector3(0, side * 6.0, side * tilt)
-		_m(eye, "Sclera", _sphere(half_width), _white_mat, Vector3.ZERO,
-				Vector3.ZERO, Vector3(1.0, 0.86, 0.7))
-		# Iris FILLS the eye (kemono) / 60-80% of the aperture (JRPG).
-		_m(eye, "Iris", _sphere(half_width * iris_fill), _mat("iris"),
-				Vector3(0, 0, half_width * 0.5), Vector3.ZERO, Vector3(1.0, 0.9, 0.4))
-		_m(eye, "Pupil", _sphere(half_width * iris_fill * 0.42), _mat("line"),
-				Vector3(0, 0, half_width * 0.72), Vector3.ZERO, Vector3(1.0, 1.0, 0.35))
-		# The big highlight kemono.md asks for.
-		_m(eye, "Highlight", _sphere(half_width * 0.26), _white_mat,
-				Vector3(half_width * 0.3 * side, half_width * 0.3, half_width * 0.78),
-				Vector3.ZERO, Vector3(1.0, 1.0, 0.3))
-		var lid := _anchor(eye, "UpperLid", Vector3(0, half_width * 0.62, half_width * 0.2))
+		var eye := _fitted_eye(head, side, center_x, eye_y, half_width, tilt, iris_fill)
+		# The upper lid is a cap over the eyeball, hinged at its corners, with the
+		# lash line on its edge: turning it is what narrows the eye.
+		var frame := _anchor(eye, "LidFrame", Vector3.ZERO)
+		frame.scale = Vector3(1.0, 1.12, 0.5)
+		var lid := _anchor(frame, "UpperLid", Vector3.ZERO)
 		lid.rotation_degrees.x = lid_angle
-		_m(lid, "Mesh", _box(Vector3(half_width * 2.1, half_width * 0.9, half_width * 0.5)),
-				_mat(_body_region()), Vector3(0, half_width * 0.42, 0))
-		_refs["eye_" + suffix.to_lower()] = eye
+		var pose := _anchor(lid, "Pose", Vector3.ZERO)
+		pose.rotation_degrees.x = LID_REST_DEG
+		var cap := _sphere(half_width * 1.05)
+		cap.is_hemisphere = true
+		cap.height = half_width * 1.05
+		_m(pose, "Mesh", cap, _mat(_body_region()), Vector3.ZERO)
+		_m(pose, "Lash", _torus(half_width * 0.96, half_width * 1.17), _mat("line"), Vector3.ZERO)
 		_refs["lid_" + suffix.to_lower()] = lid
 	_refs["lid_neutral"] = lid_angle
 
@@ -1189,37 +1543,100 @@ func _build_eyes(head: Node3D, spec: Dictionary) -> void:
 			_refs["eye_l"] = _m(head, "EyeL", _sphere(0.07 * eye_scale), _mat("iris"), Vector3(0.11, 0.06, 0.09), Vector3.ZERO, Vector3(0.9, 1.1, 0.9))
 			_refs["eye_r"] = _m(head, "EyeR", _sphere(0.07 * eye_scale), _mat("iris"), Vector3(-0.11, 0.06, 0.09), Vector3.ZERO, Vector3(0.9, 1.1, 0.9))
 		"top":
-			_refs["eye_l"] = _eyeball(head, "EyeL", Vector3(0.09, 0.16, 0.05), eye_scale, Vector3(-30, 0, 0))
-			_refs["eye_r"] = _eyeball(head, "EyeR", Vector3(-0.09, 0.16, 0.05), eye_scale, Vector3(-30, 0, 0))
+			for side in [1.0, -1.0]:
+				# Frog eyes: a bump on top of the head carries each one.
+				_m(head, "EyeBump" + ("L" if side > 0.0 else "R"), _sphere(0.06 * eye_scale),
+						_mat(_body_region()), Vector3(side * 0.1, 0.165, 0.045))
+			_collect_face_surface(head)
+			for side in [1.0, -1.0]:
+				_fitted_eye(head, side, 0.1, 0.172, 0.042 * eye_scale, 0.0, 0.85)
 		"side":
-			_refs["eye_l"] = _eyeball(head, "EyeL", Vector3(0.13, 0.05, 0.07), eye_scale, Vector3(0, 42, 0))
-			_refs["eye_r"] = _eyeball(head, "EyeR", Vector3(-0.13, 0.05, 0.07), eye_scale, Vector3(0, -42, 0))
+			for side in [1.0, -1.0]:
+				_fitted_eye(head, side, 0.108, 0.075, 0.042 * eye_scale, 4.0, 0.88)
 		_:
-			_refs["eye_l"] = _eyeball(head, "EyeL", Vector3(0.085, 0.05, 0.125), eye_scale, Vector3.ZERO)
-			_refs["eye_r"] = _eyeball(head, "EyeR", Vector3(-0.085, 0.05, 0.125), eye_scale, Vector3.ZERO)
+			for side in [1.0, -1.0]:
+				_fitted_eye(head, side, 0.078, 0.07, 0.04 * eye_scale, 4.0, 0.88)
 
 
-func _eyeball(head: Node3D, eye_name: String, pos: Vector3, eye_scale: float, rot_deg: Vector3) -> Node3D:
-	var eye := _anchor(head, eye_name, pos)
-	eye.rotation_degrees = rot_deg
-	_m(eye, "Sclera", _sphere(0.045 * eye_scale), _white_mat, Vector3.ZERO)
-	_m(eye, "Iris", _sphere(0.03 * eye_scale), _mat("iris"), Vector3(0, 0, 0.028 * eye_scale), Vector3.ZERO, Vector3(1.0, 1.0, 0.5))
-	_m(eye, "Pupil", _sphere(0.014 * eye_scale), _mat("line"), Vector3(0, 0, 0.042 * eye_scale), Vector3.ZERO, Vector3(1.0, 1.0, 0.4))
+## Eyes are what people look at, so they get a rounder outline than the body.
+func _eye_sphere(radius: float) -> SphereMesh:
+	var s := _sphere(radius)
+	s.radial_segments = 20
+	s.rings = 8
+	return s
+
+
+## Where the lid cap rests before the proportion row's droop is added.
+const LID_REST_DEG := -62.0
+
+
+## One eye lying in the face surface: white, iris, pupil and two highlights,
+## plus the arc that replaces it while it is shut.
+func _fitted_eye(head: Node3D, side: float, x: float, y: float, half_width: float,
+		tilt: float, iris_fill: float) -> Node3D:
+	var suffix := "L" if side > 0.0 else "R"
+	var normal := _face_normal(side * x, y)
+	var eye := _anchor(head, "Eye" + suffix,
+			Vector3(side * x, y, _face_z(side * x, y)) - normal * half_width * 0.06)
+	# Follow the face sideways, but keep looking ahead rather than up or down.
+	eye.rotation_degrees = Vector3(-rad_to_deg(asin(normal.y)) * 0.6,
+			rad_to_deg(atan2(normal.x, normal.z)) * 0.88, side * tilt)
+	_m(eye, "Sclera", _eye_sphere(half_width), _white_mat, Vector3.ZERO,
+			Vector3.ZERO, Vector3(1.0, 1.12, 0.42))
+	# Each layer is lifted until its RIM clears the one below; a fixed lift let the
+	# white show through a small iris in jagged teeth.
+	var k := clampf(iris_fill * 0.92, 0.5, 0.88)
+	var iris_z := 0.42 * sqrt(1.0 - k * k) + 0.03
+	var pupil_z := iris_z + 0.3 * k * 0.87 + 0.015
+	var shine_z := pupil_z + 0.09
+	_m(eye, "Iris", _eye_sphere(half_width * k), _mat("iris"),
+			Vector3(0, 0, half_width * iris_z), Vector3.ZERO, Vector3(1.0, 1.1, 0.3))
+	_m(eye, "Pupil", _eye_sphere(half_width * k * 0.5), _mat("line"),
+			Vector3(0, 0, half_width * pupil_z), Vector3.ZERO, Vector3(0.9, 1.25, 0.16))
+	_m(eye, "Highlight", _sphere(half_width * 0.21), _white_mat,
+			Vector3(half_width * 0.27, half_width * 0.36, half_width * shine_z),
+			Vector3.ZERO, Vector3(1.0, 1.15, 0.2))
+	_m(eye, "Glint", _sphere(half_width * 0.1), _white_mat,
+			Vector3(-half_width * 0.27, -half_width * 0.36, half_width * shine_z),
+			Vector3.ZERO, Vector3(1.0, 1.0, 0.2))
+
+	var points: Array = []
+	var widths: Array = []
+	for i in range(13):
+		var u := lerpf(-1.0, 1.0, float(i) / 12.0)
+		points.append(Vector3(u * half_width, half_width * 0.5 * (0.6 - u * u),
+				half_width * (0.16 + 0.22 * (1.0 - u * u))))
+		widths.append(half_width * lerpf(0.12, 0.26, 1.0 - u * u))
+	var shut := _m(head, "Shut" + suffix, _ribbon(points, widths), _mat("line"), eye.position)
+	shut.rotation = eye.rotation
+	shut.visible = false
+	_refs["eye_" + suffix.to_lower()] = eye
+	_refs["shut_" + suffix.to_lower()] = shut
 	return eye
 
 
 func _build_brows(head: Node3D, spec: Dictionary) -> void:
-	if spec.eyes == "visor" or spec.eyes == "compound":
+	var eye: Node3D = _refs.get("eye_l")
+	if spec.eyes == "visor" or spec.eyes == "compound" or eye == null:
 		# Visored/compound faces express through the visor scale instead.
 		_refs["brow_l"] = _anchor(head, "BrowL", Vector3(0.085, 0.11, 0.13))
 		_refs["brow_r"] = _anchor(head, "BrowR", Vector3(-0.085, 0.11, 0.13))
 		return
-	var brow_l := _anchor(head, "BrowL", Vector3(0.085, 0.115, 0.13))
-	var brow_r := _anchor(head, "BrowR", Vector3(-0.085, 0.115, 0.13))
-	_m(brow_l, "Mesh", _box(Vector3(0.07, 0.016, 0.024)), _mat("line"), Vector3.ZERO)
-	_m(brow_r, "Mesh", _box(Vector3(0.07, 0.016, 0.024)), _mat("line"), Vector3.ZERO)
-	_refs["brow_l"] = brow_l
-	_refs["brow_r"] = brow_r
+	# A brow sits clear above the eye it belongs to, on the forehead surface.
+	var half_width := 0.04
+	var sclera := eye.get_node_or_null("Sclera") as MeshInstance3D
+	if sclera != null:
+		half_width = (sclera.mesh as SphereMesh).radius
+	var x := absf(eye.position.x)
+	var y := eye.position.y + half_width * 1.12 + 0.022
+	for side in [1.0, -1.0]:
+		var suffix := "L" if side > 0.0 else "R"
+		var normal := _face_normal(side * x, y)
+		var brow := _anchor(head, "Brow" + suffix, Vector3(side * x, y, _face_z(side * x, y) + 0.004))
+		var mesh := _m(brow, "Mesh", _sphere(half_width * 0.82), _mat("line"), Vector3.ZERO,
+				Vector3.ZERO, Vector3(1.0, 0.24, 0.24))
+		mesh.rotation = Vector3(0, atan2(normal.x, normal.z), 0)
+		_refs["brow_" + suffix.to_lower()] = brow
 
 
 func _ear_style_for(spec: Dictionary) -> String:
@@ -1290,6 +1707,8 @@ func _build_ear(head: Node3D, style: String, side: float) -> void:
 	if _is_v2():
 		mount_y = lerpf(0.17, HEAD_CROWN_Y - 0.02, clampf(
 				float(proportions.get("earHeightRatio", 0.9)), 0.0, 1.0))
+	# Seated on the skull of THIS family; a fixed height left them hovering.
+	mount_y = minf(mount_y, _head_top(side * 0.11) - 0.012)
 	var mount := _anchor(head, "Ear" + suffix, Vector3(side * 0.11, mount_y, 0.0))
 	_refs["ear_" + suffix.to_lower()] = mount
 	match style:
@@ -1380,28 +1799,64 @@ func _build_horn(head: Node3D, style: String) -> void:
 			pass
 
 
+## A point on the face just below the mouth line, `u` of the way to its corner.
+func _under_mouth(u: float) -> Vector3:
+	var shape: Dictionary = _refs.get("mouth_shape", {"y": -0.05, "half_w": 0.045})
+	var x: float = u * shape.half_w
+	var y: float = shape.y - 0.014
+	return Vector3(x, y, _face_z(x, y) + 0.004)
+
+
+func _nostrils(head: Node3D, x: float, y: float) -> void:
+	for side in [1.0, -1.0]:
+		_m(head, "Nostril" + ("L" if side > 0.0 else "R"), _sphere(0.008), _mat("line"),
+				Vector3(side * x, y, _face_z(0.0, y) + 0.016), Vector3.ZERO, Vector3(0.8, 1.2, 0.5))
+
+
+## A coloured patch around each eye.
+func _eye_mask(head: Node3D, mask_name: String, mat: Material) -> void:
+	var eye: Node3D = _refs.get("eye_l")
+	var x := 0.08 if eye == null else absf(eye.position.x)
+	var y := 0.06 if eye == null else eye.position.y
+	for side in [1.0, -1.0]:
+		_m(head, mask_name + ("L" if side > 0.0 else "R"),
+				_face_patch(side * minf(x, 0.095), y - 0.004, 0.06, 0.068, 0.009), mat, Vector3.ZERO)
+
+
 func _build_extra(head: Node3D, extra: String, spec: Dictionary) -> void:
 	var length := _muzzle_len(spec)
 	match extra:
 		"nose":
-			_m(head, "Nose", _sphere(0.028), _mat("line"), Vector3(0, 0.015, 0.15 + 0.14 * length))
+			var nose_y := 0.018
+			if _refs.has("muzzle_half"):
+				nose_y = -0.012 + (_refs["muzzle_half"] as Vector2).y * 0.42
+			_m(head, "Nose", _sphere(0.027), _mat("line"), Vector3(0, nose_y, _face_z(0.0, nose_y) + 0.002),
+					Vector3.ZERO, Vector3(1.2, 0.85, 0.7))
 		"nose_small":
-			_m(head, "Nose", _sphere(0.02), _mat("skin"), Vector3(0, 0.0, 0.165))
+			_m(head, "Nose", _sphere(0.017), _mat("skin"), Vector3(0, 0.018, _face_z(0.0, 0.018)), Vector3.ZERO, Vector3(0.8, 1.0, 0.9))
 		"nose_plate":
-			_m(head, "NosePlate", _box(Vector3(0.14, 0.07, 0.03)), _mat("skin"), Vector3(0, -0.02, 0.15 + 0.1 * length))
+			_m(head, "NosePlate", _sphere(0.05), _mat("skin"), Vector3(0, 0.012, _face_z(0.0, 0.012) - 0.004),
+					Vector3.ZERO, Vector3(1.15, 0.6, 0.45))
+			_nostrils(head, 0.026, 0.014)
 		"snout_disc":
-			_m(head, "SnoutDisc", _cyl(0.05, 0.05, 0.02), _mat("skin"), Vector3(0, -0.01, 0.2), Vector3(90, 0, 0))
+			_m(head, "SnoutDisc", _cyl(0.04, 0.043, 0.024), _mat("skin"), Vector3(0, 0.012, _face_z(0.0, 0.012) + 0.004), Vector3(90, 0, 0))
+			_nostrils(head, 0.014, 0.013)
 		"whiskers":
 			for side in [1.0, -1.0]:
 				var suffix := "L" if side > 0.0 else "R"
-				_m(head, "Whisker" + suffix + "a", _cyl(0.002, 0.002, 0.14), _white_mat, Vector3(side * 0.12, -0.02, 0.12), Vector3(0, 0, side * -80.0))
-				_m(head, "Whisker" + suffix + "b", _cyl(0.002, 0.002, 0.12), _white_mat, Vector3(side * 0.115, -0.045, 0.12), Vector3(0, 0, side * -95.0))
+				_m(head, "Whisker" + suffix + "a", _cyl(0.002, 0.002, 0.14), _white_mat, Vector3(side * 0.135, -0.005, _face_z(side * 0.07, -0.01) - 0.012), Vector3(0, side * 25.0, side * -82.0))
+				_m(head, "Whisker" + suffix + "b", _cyl(0.002, 0.002, 0.12), _white_mat, Vector3(side * 0.128, -0.03, _face_z(side * 0.07, -0.03) - 0.012), Vector3(0, side * 25.0, side * -97.0))
 		"crest":
 			_m(head, "Crest", _prism(Vector3(0.05, 0.14, 0.16)), _mat("accent"), Vector3(0, 0.18, -0.03), Vector3(-25.0, 0, 0))
 		"forelock":
 			_m(head, "Forelock", _box(Vector3(0.07, 0.1, 0.05)), _mat("hair"), Vector3(0, 0.17, 0.07), Vector3(-15.0, 0, 0))
 		"brow_ridge":
-			_m(head, "BrowRidge", _box(Vector3(0.24, 0.03, 0.08)), _mat("detail"), Vector3(0, 0.1, 0.1))
+			for side in [1.0, -1.0]:
+				var brow: Node3D = _refs["brow_l" if side > 0.0 else "brow_r"]
+				var at := brow.position + Vector3(0, 0.02, 0)
+				var ridge := _m(head, "BrowRidge" + ("L" if side > 0.0 else "R"), _sphere(0.036), _mat("detail"),
+						Vector3(at.x, at.y, _face_z(at.x, at.y) - 0.006), Vector3.ZERO, Vector3(1.1, 0.45, 0.6))
+				ridge.rotation.y = side * 0.55
 		"spikes":
 			for i in range(3):
 				_m(head, "Spike%d" % i, _prism(Vector3(0.04, 0.06, 0.03)), _mat("detail"),
@@ -1410,14 +1865,14 @@ func _build_extra(head: Node3D, extra: String, spec: Dictionary) -> void:
 			for side in [1.0, -1.0]:
 				var suffix := "L" if side > 0.0 else "R"
 				_m(head, "Tooth" + suffix, _prism(Vector3(0.02, 0.03, 0.015)), _white_mat,
-						Vector3(side * 0.06, -0.075, 0.12 + 0.1 * length), Vector3(180.0, 0, 0))
+						_under_mouth(side * 0.62), Vector3(180.0, 0, 0))
 		"fangs":
 			for side in [1.0, -1.0]:
 				var suffix := "L" if side > 0.0 else "R"
 				_m(head, "Fang" + suffix, _prism(Vector3(0.014, 0.03, 0.012)), _white_mat,
-						Vector3(side * 0.04, -0.06, 0.14), Vector3(180.0, 0, 0))
+						_under_mouth(side * 0.5), Vector3(180.0, 0, 0))
 		"buck_teeth":
-			_m(head, "BuckTeeth", _box(Vector3(0.035, 0.035, 0.015)), _white_mat, Vector3(0, -0.075, 0.13 + 0.08 * length))
+			_m(head, "BuckTeeth", _box(Vector3(0.024, 0.02, 0.01)), _white_mat, _under_mouth(0.0))
 		"tusks":
 			for side in [1.0, -1.0]:
 				var suffix := "L" if side > 0.0 else "R"
@@ -1426,7 +1881,7 @@ func _build_extra(head: Node3D, extra: String, spec: Dictionary) -> void:
 		"goatee":
 			_m(head, "Goatee", _prism(Vector3(0.04, 0.08, 0.03)), _mat("hair"), Vector3(0, -0.13, 0.1), Vector3(180.0, 0, 0))
 		"eye_mask":
-			_m(head, "EyeMask", _box(Vector3(0.26, 0.075, 0.02)), _mat("accent"), Vector3(0, 0.05, 0.135))
+			_eye_mask(head, "EyeMask", _mat("accent"))
 		"antennae":
 			for side in [1.0, -1.0]:
 				var suffix := "L" if side > 0.0 else "R"
@@ -1445,7 +1900,7 @@ func _build_extra(head: Node3D, extra: String, spec: Dictionary) -> void:
 				_m(head, "Mandible" + suffix, _prism(Vector3(0.025, 0.06, 0.02)), _mat("line"),
 						Vector3(side * 0.05, -0.08, 0.13), Vector3(160.0, 0, side * 25.0))
 		"wide_mouth":
-			_m(head, "MouthLine", _box(Vector3(0.26, 0.012, 0.05)), _mat("line"), Vector3(0, -0.055, 0.12))
+			pass  # a wider _build_mouth()
 		"dorsal_fin":
 			_m(head, "HeadFin", _prism(Vector3(0.04, 0.1, 0.14)), _mat("accent"), Vector3(0, 0.2, -0.04), Vector3(-30.0, 0, 0))
 		"drips":
@@ -1561,10 +2016,21 @@ func _build_tail(part_id: String, family: String) -> void:
 	var tip_mat := _mat("tailTip")
 	var var_len := 0.85 + 0.4 * _hash01(part_id, 1)
 	if t.contains("fox") or t.contains("wolf") or t.contains("husky") or t.contains("bushy") or t.contains("squirrel"):
-		var up := 22.0 if t.contains("squirrel") else -18.0
-		_m(root, "Base", _sphere(0.075), fur, Vector3(0, 0.02, -0.1 * var_len), Vector3(up, 0, 0))
-		_m(root, "Mid", _sphere(0.09), fur, Vector3(0, 0.04 if up > 0.0 else -0.02, -0.24 * var_len))
-		_m(root, "Tip", _sphere(0.06), tip_mat, Vector3(0, 0.1 if up > 0.0 else -0.05, -0.36 * var_len))
+		# One brush: thin at the root, full in the middle, with the tip block cut
+		# from the same outline. A squirrel carries it up its back.
+		var rise := 0.62 if t.contains("squirrel") else 0.16
+		var full := 1.15 if t.contains("squirrel") else 1.0
+		var ring := func(z: float, r: float) -> Dictionary:
+			return {"z": z * var_len, "rx": r * full, "ry": r * full * 0.92, "y": rise * z * z / 0.5 - 0.10 * z}
+		var back := Vector3(0, 180.0, 0)
+		_m(root, "Brush", CharForgeLoft.ring_loft([ring.call(0.0, 0.034), ring.call(0.09, 0.052),
+				ring.call(0.20, 0.078), ring.call(0.30, 0.088), ring.call(0.38, 0.080)],
+				CharForgePalette.region_uv("fur"), CharForgePalette.region_color(config, "fur")), fur,
+				Vector3.ZERO, back)
+		_m(root, "Tip", CharForgeLoft.ring_loft([ring.call(0.38, 0.080), ring.call(0.44, 0.063),
+				ring.call(0.50, 0.036), ring.call(0.54, 0.010)],
+				CharForgePalette.region_uv("tailTip"), CharForgePalette.region_color(config, "tailTip")), tip_mat,
+				Vector3.ZERO, back)
 	elif t.contains("cat") or t.contains("thin") or t.contains("rat"):
 		_m(root, "Tail", _capsule(0.028, 0.42 * var_len), fur, Vector3(0, 0.05, -0.16), Vector3(-55.0, 0, 0))
 		if not t.contains("rat"):
@@ -1719,17 +2185,26 @@ func _build_accessory(part_id: String) -> void:
 	var neck: Node3D = _refs["accessory_mount"]
 	var head: Node3D = _refs["head"]
 	if t.contains("bandana"):
-		var band := _m(neck, "Bandana", _torus(0.035, 0.13), _mat("accent"), Vector3(0, 0.0, 0), Vector3(8.0, 0, 0))
+		var band := _m(neck, "Bandana", _torus(0.05, 0.115), _mat("accent"), Vector3(0, -0.01, 0), Vector3(8.0, 0, 0))
 		band.scale = Vector3(1.0, 0.8, 1.0)
-		_m(neck, "Knot", _prism(Vector3(0.09, 0.11, 0.02)), _mat("accent"), Vector3(0, -0.09, 0.12), Vector3(180.0, 0, 0))
+		_m(neck, "Knot", _prism(Vector3(0.09, 0.11, 0.02)), _mat("accent"), Vector3(0, -0.07, 0.115), Vector3(168.0, 0, 0))
 	elif t.contains("collar"):
-		_m(neck, "Collar", _torus(0.02, 0.125), _mat("line"), Vector3.ZERO, Vector3(8.0, 0, 0))
-		_m(neck, "Tag", _sphere(0.022), _mat("accent"), Vector3(0, -0.045, 0.12))
+		_m(neck, "Collar", _torus(0.058, 0.086), _mat("line"), Vector3(0, 0.02, 0), Vector3(8.0, 0, 0))
+		_m(neck, "Tag", _sphere(0.022), _mat("accent"), Vector3(0, -0.012, 0.088))
 	elif t.contains("glasses"):
 		for side in [1.0, -1.0]:
 			var suffix := "L" if side > 0.0 else "R"
-			_m(head, "Lens" + suffix, _torus(0.008, 0.05), _mat("line"), Vector3(side * 0.085, 0.05, 0.15), Vector3(90.0, 0, 0))
-		_m(head, "Bridge", _cyl(0.006, 0.006, 0.05), _mat("line"), Vector3(0, 0.05, 0.15), Vector3(0, 0, 90.0))
+			var eye: Node3D = _refs.get("eye_" + suffix.to_lower())
+			var at := Vector3(side * 0.085, 0.05, 0.15)
+			var yaw := 0.0
+			if eye != null and _refs.get("eye_l") != _refs.get("eye_r"):
+				yaw = eye.rotation_degrees.y
+				at = eye.position + Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0, 0, 0.034)
+			var lens := _m(head, "Lens" + suffix, _torus(0.056, 0.066), _mat("line"), at, Vector3(90.0, 0, 0))
+			lens.rotation_degrees = Vector3(90.0, yaw, 0)
+			if side > 0.0:
+				_m(head, "Bridge", _cyl(0.005, 0.005, maxf(2.0 * at.x - 0.11, 0.02)), _mat("line"),
+						Vector3(0, at.y, at.z + 0.012), Vector3(0, 0, 90.0))
 	elif t.contains("mushroom"):
 		_m(_refs["hair_mount"], "Cap", _sphere(0.14), _mat("accent"), Vector3(0, 0.06, 0), Vector3.ZERO, Vector3(1.1, 0.55, 1.1))
 		for i in range(3):
@@ -1743,7 +2218,7 @@ func _build_accessory(part_id: String) -> void:
 		_m(pet, "EyeL", _sphere(0.012), _mat("line"), Vector3(0.02, 0.02, 0.06))
 		_m(pet, "EyeR", _sphere(0.012), _mat("line"), Vector3(-0.02, 0.02, 0.06))
 	else:
-		_m(neck, "Charm", _sphere(0.03), _mat("accent"), Vector3(0, -0.05, 0.12))
+		_m(neck, "Charm", _sphere(0.028), _mat("accent"), Vector3(0, -0.10, 0.112))
 
 
 func _build_markings(part_id: String) -> void:
@@ -1753,49 +2228,60 @@ func _build_markings(part_id: String) -> void:
 	var accent := _mat("accent")
 	var detail := _mat("detail")
 	if t.contains("mask"):
-		_m(head, "MaskMark", _box(Vector3(0.27, 0.08, 0.02)), accent, Vector3(0, 0.05, 0.132))
+		_eye_mask(head, "MaskMark", accent)
 	elif t.contains("countershade") or t.contains("belly"):
-		_m(body, "BellyMark", _capsule(0.16, 0.42), detail, Vector3(0, 0.9, 0.09), Vector3.ZERO, Vector3(1.0, 1.0, 0.55))
+		_m(body, "BellyMark", _belly_patch("detail"), detail, Vector3(0, _hip_lift, 0.004))
 	elif t.contains("sock"):
 		for side in [1.0, -1.0]:
 			var suffix := "L" if side > 0.0 else "R"
 			# Socks/gloves are their own kemono colour block (derives from accent).
-			_m(body, "SockLeg" + suffix, _cyl(0.095, 0.1, 0.14), _mat("socks"), Vector3(side * 0.13, 0.14, 0))
-			_m(body, "SockArm" + suffix, _cyl(0.075, 0.078, 0.1), _mat("socks"), Vector3(side * 0.35, 0.72, 0.02))
+			_m(body, "SockLeg" + suffix, _cyl(0.095, 0.1, 0.14), _mat("socks"), Vector3(side * LEG_X * 1.04, 0.14, 0))
+			var forearm: Node3D = body.get_node_or_null("Forearm" + suffix)
+			if forearm != null:
+				var sock := _m(body, "SockArm" + suffix, _cyl(0.054 * _limb_girth, 0.05 * _limb_girth, 0.1),
+						_mat("socks"), forearm.position)
+				sock.quaternion = forearm.quaternion
 	elif t.contains("blaze") or t.contains("muzzle"):
 		_m(head, "Blaze", _box(Vector3(0.05, 0.02, 0.22)), detail, Vector3(0, 0.11, 0.1), Vector3(-14.0, 0, 0))
 	elif t.contains("stripe") and t.contains("bee"):
 		for i in range(3):
-			_m(body, "BeeStripe%d" % i, _torus(0.035, 0.19), _mat("line"), Vector3(0, 0.78 + 0.14 * i, 0), Vector3(4.0, 0, 0))
+			_m(body, "BeeStripe%d" % i, _torso_loft(0.70 + 0.14 * i, 0.75 + 0.14 * i, 0.0, "line", 1.03, 2), _mat("line"), Vector3(0, _hip_lift, 0))
 	elif t.contains("stripe") or t.contains("coil"):
 		for i in range(4):
-			_m(body, "Stripe%d" % i, _box(Vector3(0.3, 0.03, 0.03)), accent,
-					Vector3(0, 0.75 + 0.13 * i, -0.16 + 0.01 * i), Vector3(12.0 - 4.0 * i, 0, 0))
+			_m(body, "Stripe%d" % i, _box(Vector3(0.17, 0.03, 0.03)), accent,
+					Vector3(0, 0.75 + 0.13 * i + _hip_lift, -_torso_ring(0.75 + 0.13 * i).rz * 0.86), Vector3(12.0 - 4.0 * i, 0, 0))
 	elif t.contains("spot") or t.contains("fawn") or t.contains("patch"):
 		for i in range(6):
 			var tx := _hash01(part_id, i)
 			var ty := _hash01(part_id, i + 20)
 			var big := t.contains("holstein") or t.contains("patch")
+			var sx := lerpf(-0.11, 0.11, tx)
+			var sy := lerpf(0.62, 1.12, ty)
+			var back := -1.0 if _hash01(part_id, i + 40) > 0.6 else 1.0
 			_m(body, "Spot%d" % i, _sphere(0.055 if big else 0.03), accent if not big else detail,
-					Vector3(lerpf(-0.18, 0.18, tx), lerpf(0.7, 1.15, ty), lerpf(0.12, 0.19, _hash01(part_id, i + 40))),
+					Vector3(sx, sy + _hip_lift, back * (_torso_z(sx, sy) - 0.004)),
 					Vector3.ZERO, Vector3(1.0, 1.0, 0.25))
 	elif t.contains("scute"):
 		for i in range(3):
-			_m(body, "Scute%d" % i, _box(Vector3(0.16 - 0.02 * i, 0.08, 0.03)), detail, Vector3(0, 0.72 + 0.15 * i, 0.17))
+			_m(body, "Scute%d" % i, _box(Vector3(0.16 - 0.02 * i, 0.08, 0.03)), detail, Vector3(0, 0.72 + 0.15 * i + _hip_lift, _torso_z(0.0, 0.72 + 0.15 * i)))
 	elif t.contains("crack") or t.contains("growth") or t.contains("crystal"):
 		for i in range(4):
+			var hx := lerpf(-0.11, 0.11, _hash01(part_id, i))
+			var hy := lerpf(0.75, 1.1, _hash01(part_id, i + 7))
 			_m(body, "Shard%d" % i, _prism(Vector3(0.03, 0.06, 0.02)), accent,
-					Vector3(lerpf(-0.15, 0.15, _hash01(part_id, i)), lerpf(0.75, 1.1, _hash01(part_id, i + 7)), 0.16),
+					Vector3(hx, hy + _hip_lift, _torso_z(hx, hy)),
 					Vector3(0, 0, lerpf(-40.0, 40.0, _hash01(part_id, i + 13))))
 	elif t.contains("sheen") or t.contains("metallic"):
-		_m(body, "Sheen", _box(Vector3(0.06, 0.4, 0.02)), _white_mat, Vector3(0.12, 0.92, 0.17), Vector3(0, 0, 15.0))
+		_m(body, "Sheen", _box(Vector3(0.06, 0.4, 0.02)), _white_mat, Vector3(0.07, 0.92 + _hip_lift, _torso_z(0.07, 0.92)), Vector3(0, 0, 15.0))
 	elif t.contains("drip") or t.contains("goo"):
 		for i in range(4):
+			var dx := lerpf(-0.11, 0.11, _hash01(part_id, i))
+			var dy := lerpf(0.6, 1.05, _hash01(part_id, i + 5))
 			_m(body, "DripMark%d" % i, _sphere(0.03), accent,
-					Vector3(lerpf(-0.16, 0.16, _hash01(part_id, i)), lerpf(0.6, 1.05, _hash01(part_id, i + 5)), 0.15),
+					Vector3(dx, dy + _hip_lift, _torso_z(dx, dy) - 0.004),
 					Vector3.ZERO, Vector3(0.8, 1.5, 0.5))
 	else:
-		_m(body, "GenericMark", _capsule(0.14, 0.3), detail, Vector3(0, 0.92, 0.1), Vector3.ZERO, Vector3(1.0, 1.0, 0.5))
+		_m(body, "GenericMark", _belly_patch("detail"), detail, Vector3(0, _hip_lift, 0.004))
 
 
 func _build_hair(part_id: String, family: String) -> void:
@@ -1866,7 +2352,8 @@ func _build_spike_cluster_hair(mount: Node3D, part_id: String, hair: Material) -
 # =============================================================================
 
 func _expr(key: String, fallback: Variant) -> Variant:
-	var preset: Dictionary = EXPRESSION_PRESETS.get(expression, {})
+	var preset: Dictionary = expression_pose if expression == CUSTOM_EXPRESSION \
+			else EXPRESSION_PRESETS.get(expression, {})
 	return preset.get(key, fallback)
 
 
@@ -1901,13 +2388,14 @@ func _apply_expression() -> void:
 	var brow_l: Node3D = _refs.get("brow_l")
 	var brow_r: Node3D = _refs.get("brow_r")
 	if brow_l != null:
-		brow_l.rotation_degrees.z = brow_tilt
-		brow_l.position.y = 0.115 + brow_raise
+		# At +X the inner end is the -X one, so "inner ends up" is a NEGATIVE turn.
+		brow_l.rotation_degrees.z = -brow_tilt
+		brow_l.position.y += brow_raise
 	if brow_r != null:
-		brow_r.rotation_degrees.z = -brow_tilt
-		brow_r.position.y = 0.115 + brow_raise + (0.02 if brow_asym else 0.0)
+		brow_r.rotation_degrees.z = brow_tilt
+		brow_r.position.y += brow_raise + (0.02 if brow_asym else 0.0)
 		if brow_asym:
-			brow_r.rotation_degrees.z = -brow_tilt - 10.0
+			brow_r.rotation_degrees.z = brow_tilt - 10.0
 
 	for ear_key in ["ear_l", "ear_r"]:
 		var ear: Node3D = _refs.get(ear_key)
@@ -1930,9 +2418,34 @@ func _apply_expression() -> void:
 		var lid: Node3D = _refs.get(lid_key)
 		if lid != null:
 			lid.rotation_degrees.x = clampf(lid_neutral + lid_delta, -25.0, 62.0)
+			lid.rotation_degrees.z = float(_expr("lid_tilt", 0.0)) * (-1.0 if lid_key == "lid_l" else 1.0)
 
 	_apply_rig()
+	_apply_shut_eyes(eye_l_open, eye_r_open)
 	_apply_jaw()
+
+
+## Below this openness an eye is drawn as a closed-eye arc instead of a squashed
+## eyeball, which only ever looked like a glitch.
+const EYE_SHUT_BELOW := 0.16
+
+
+func _apply_shut_eyes(open_l: float, open_r: float) -> void:
+	for row in [["l", open_l], ["r", open_r]]:
+		var eye: Node3D = _refs.get("eye_" + row[0])
+		var shut: Node3D = _refs.get("shut_" + row[0])
+		if eye == null or shut == null:
+			continue
+		var is_shut: bool = row[1] < EYE_SHUT_BELOW
+		eye.visible = not is_shut
+		shut.visible = is_shut
+		shut.position = eye.position
+		shut.scale = Vector3(eye.scale.x, eye.scale.x, 1.0)
+		shut.rotation.z = eye.rotation.z
+		if String(_expr("closed", "rest")) == "rest":
+			# A resting eye curves the other way; turn it rather than mirror it so
+			# the ribbon keeps facing out.
+			shut.rotation.z += PI
 
 
 func _apply_jaw() -> void:
@@ -1945,3 +2458,11 @@ func _apply_jaw() -> void:
 	lip_sync.bind_jaw_node(jaw)
 	lip_sync.expression_jaw_base = clampf(float(_expr("jaw_base", 0.0)), 0.0, 1.0)
 	lip_sync.set_openness(openness)
+	var mouth: Node3D = _refs.get("mouth")
+	if mouth != null:
+		# The jaw joint carries the user's mouth adjustments, so the drawn mouth
+		# follows it: moved with it, and sized about its own centre.
+		var base: Dictionary = _rig_base.get("jaw", {"pos": jaw.position, "scale": Vector3.ONE})
+		mouth.position = Vector3(0, float(_refs["mouth_shape"].y), 0) + (jaw.position - base.pos)
+		mouth.scale = Vector3(jaw.scale.x, jaw.scale.y, 1.0)
+		_draw_mouth()
