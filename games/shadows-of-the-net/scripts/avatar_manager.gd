@@ -48,7 +48,10 @@ const ENTRY_RADIUS := 3.9
 ## How far a flat character with no face note bobs while it talks. Its mouth is
 ## unknown, so the whole figure moves rather than a mouth in the wrong place.
 const PLATE_BOB := 0.035
+## How far every flat character rises and sinks as it breathes.
+const PLATE_BREATH := 0.012
 
+var _flat_moves := not CharForgeLife.wants_less_motion()
 var seats_root: Node3D = null
 var stage_anchor: Node3D = null
 var local_key := ""
@@ -161,7 +164,8 @@ func upsert(key: String, config: Variant, meta: Dictionary = {}) -> void:
 			"target_pos": entry, "target_yaw": root_node.rotation.y,
 			"seat": -1, "on_stage": false, "ring": ring, "label": label,
 			"billboard": billboard, "mode": "", "sticker": "", "has_sticker": false,
-			"openness": 0.0, "shown_openness": 0.0, "blink_in": 3.0, "plate_y": 0.95}
+			"openness": 0.0, "shown_openness": 0.0, "blink_in": 3.0, "plate_y": 0.95,
+			"breath": randf() * CharForgeLife.LOOP}
 	_place_overhead(_avatars[key])
 	_apply_meta(key, meta)
 
@@ -229,15 +233,19 @@ func _animate_plate(av: Dictionary, delta: float) -> void:
 		return
 	av["shown_openness"] = lerpf(av["shown_openness"], av["openness"], clampf(delta * 18.0, 0.0, 1.0))
 	var face := (plate.material_override as StandardMaterial3D).next_pass as ShaderMaterial
+	if _flat_moves:
+		av["breath"] = fmod(float(av["breath"]) + delta, CharForgeLife.LOOP)
+	plate.position.y = float(av["plate_y"]) \
+			+ PLATE_BREATH * (1.0 - cos(TAU * float(av["breath"]) / CharForgeLife.LOOP)) * 0.5
 	if face == null:
-		plate.position.y = float(av["plate_y"]) + PLATE_BOB * float(av["shown_openness"])
+		plate.position.y += PLATE_BOB * float(av["shown_openness"])
 		return
 	face.set_shader_parameter("openness", av["shown_openness"])
 	av["blink_in"] = float(av["blink_in"]) - delta
-	if av["blink_in"] < -RoomAvatar.BLINK_TIME:
-		av["blink_in"] = randf_range(RoomAvatar.BLINK_GAP.x, RoomAvatar.BLINK_GAP.y)
+	if av["blink_in"] < -CharForgeLife.BLINK_TIME:
+		av["blink_in"] = randf_range(CharForgeLife.BLINK_GAP.x, CharForgeLife.BLINK_GAP.y)
 	face.set_shader_parameter("blink",
-			sin(clampf(-av["blink_in"] / RoomAvatar.BLINK_TIME, 0.0, 1.0) * PI))
+			sin(clampf(-av["blink_in"] / CharForgeLife.BLINK_TIME, 0.0, 1.0) * PI))
 
 
 ## Flip a participant between their flat plate and their 3D rig. The ONE place
