@@ -21,10 +21,12 @@ const source = gd.match(/JavaScriptBridge\.eval\("""([\s\S]*?)""" % JSON\.string
 // The names of the WebXR Body Tracking draft; a typo here would lose a limb.
 const known = new Set(['hips', 'spine-lower', 'spine-middle', 'spine-upper', 'chest', 'neck', 'head',
   ...['left', 'right'].flatMap((s) => ['shoulder', 'scapula', 'arm-upper', 'arm-lower', 'hand-wrist-twist', 'hand-wrist',
-    'hand-palm', 'upper-leg', 'lower-leg', 'foot-ankle-twist', 'foot-ankle', 'foot-subtalar', 'foot-transverse', 'foot-ball']
+    'hand-palm', 'upper-leg', 'lower-leg', 'foot-ankle-twist', 'foot-ankle', 'foot-subtalar', 'foot-transverse', 'foot-ball',
+    ...['index', 'middle', 'ring', 'little'].map((f) => `hand-${f}-phalanx-proximal`)]
     .map((n) => `${s}-${n}`))]);
 ok(names.every((n) => known.has(n)), 'every joint asked for exists in WebXR');
-ok(names.length === 15 && gd.includes('BALL_L, BALL_R, JOINTS}'), 'as many as the reader expects');
+const slots = gd.match(/enum \{(HIPS[\s\S]*?), JOINTS\}/)[1].split(',');
+ok(names.length === 21 && slots.length === names.length, 'as many as the reader expects');
 
 function headset() {
   const frames = [];
@@ -75,7 +77,7 @@ await session.requestReferenceSpace('local-floor');
 h.draw(frameOf(body, ['left-foot-ball']));
 let got = new Float32Array(h.window.SotnBody.read());
 ok(fresh !== null, 'the game has the joints of the very frame it draws');
-ok(got.length === 60, 'four numbers a joint');
+ok(got.length === names.length * 4, 'four numbers a joint');
 ok(got[4] === 1 && got[5] === 1 && got[6] === -1 && got[7] === 1, 'place, and that it was seen');
 const lost = names.indexOf('left-foot-ball') * 4;
 ok([0, 1, 2, 3].every((i) => got[lost + i] === 0), 'a joint that was not seen says so');

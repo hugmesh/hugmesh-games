@@ -15,6 +15,11 @@ const BodyFrame := preload("res://scripts/body_frame.gd")
 
 ## Without a new frame for this long the person has left VR.
 const PATIENCE := 1.2
+const FINGER_THICK := 0.27
+const THUMB_THICK := 0.3
+const THUMB_OUT := [Vector3(0.22, 0.92, 0.70), Vector3(0.20, 1.40, 1.02), Vector3(0.20, 1.78, 1.30)]
+const THUMB_AT_REST := [Vector3(0.50, 0.92, 0.65), Vector3(0.68, 1.38, 0.80), Vector3(0.84, 1.74, 0.94)]
+const THUMB_IN := [Vector3(0.58, 0.92, 0.60), Vector3(0.82, 1.35, 0.50), Vector3(0.95, 1.62, 0.22)]
 const EASE_IN := 4.0
 ## How quickly other people's movements follow what they sent, 20 times a second.
 const FOLLOW := 16.0
@@ -320,28 +325,36 @@ func _outside_head(point: Vector3) -> Vector3:
 ## to the thumb, so the palm is on -x of a right hand and +x of a left one.
 func _pose_fingers(many: MultiMesh, side: int, size: float) -> void:
 	var palm := 1.0 if side == 0 else -1.0
-	for finger in 5:
-		var curl := _shown.curls[side * 5 + finger]
+	for finger in range(1, 5):
 		var from := Vector3(0, size * 1.45, size * (0.66 - 0.44 * (finger - 1)))
-		var along := Vector3.UP
-		var bend := curl * 1.45
+		var bend := _shown.curls[side * 5 + finger] * 1.45
 		var length := size * (1.0 if finger < 4 else 0.8)
-		var axis := Vector3(0, 0, -palm)
-		if finger == 0:
-			from = Vector3(palm * size * 0.15, size * 0.55, size * 0.62)
-			along = Vector3(0, 0.62, 0.78)
-			axis = Vector3(palm * -0.75, -0.2, palm * -0.6).normalized() * 1.0
-			if palm < 0.0:
-				axis = Vector3(-0.75, 0.2, 0.6).normalized()
-			bend = curl * 0.9
-			length = size * 0.95
 		for part in 2:
-			var way := along.rotated(axis, bend if part == 0 else bend * 2.1)
-			var turn := _bone(way, Vector3.BACK if finger > 0 else Vector3.RIGHT)
-			var thick := 0.27 if part == 0 else 0.24
+			var way := Vector3.UP.rotated(Vector3(0, 0, -palm), bend if part == 0 else bend * 2.1)
 			many.set_instance_transform(finger * 2 + part, Transform3D(
-					turn * Basis.from_scale(Vector3(thick, length * 0.62 / size, thick)), from + way * length * 0.45))
+					_bone(way, Vector3.BACK) * Basis.from_scale(Vector3(
+					FINGER_THICK - 0.03 * part, length * 0.62 / size, FINGER_THICK - 0.03 * part)),
+					from + way * length * 0.45))
 			from += way * length * 0.85
+	var thumb := thumb_joints(_shown.curls[side * 5])
+	for part in 2:
+		var a := thumb[part] * Vector3(palm, 1, 1) * size
+		var b := thumb[part + 1] * Vector3(palm, 1, 1) * size
+		many.set_instance_transform(part, Transform3D(
+				_bone(b - a, Vector3.RIGHT) * Basis.from_scale(Vector3(
+				THUMB_THICK, a.distance_to(b) * 0.72 / size, THUMB_THICK)), (a + b) * 0.5))
+
+
+## Where a thumb's joints are, in hand sizes: x out of the palm, y along the
+## fingers, z to the index finger's side. A thumb at rest lies in front of the
+## palm. Drawn flat beside it, a hand looks the same from both sides and people
+## take its back for its palm. Measured on real hands.
+static func thumb_joints(curl: float) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for i in 3:
+		out.append((THUMB_OUT[i] as Vector3).lerp(THUMB_AT_REST[i], clampf(curl / 0.35, 0.0, 1.0)).lerp(
+				THUMB_IN[i], clampf((curl - 0.35) / 0.45, 0.0, 1.0)))
+	return out
 
 
 func _move_leg(side: int, w: float, tall: float, into: Transform3D, aim: Quaternion, delta: float) -> void:

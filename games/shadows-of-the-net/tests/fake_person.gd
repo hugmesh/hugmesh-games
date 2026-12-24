@@ -36,6 +36,11 @@ func pose(hand_tracking := true, body_tracking := true) -> void:
 		var ankle: Vector3 = Vector3(out * 0.1, 0.09, 0.10) + feet[side]
 		points[XrBody.ANKLE_L + side] = ankle
 		points[XrBody.BALL_L + side] = ankle + Vector3(0, -0.08, -0.14)
+		var y := (arms[side][1] as Vector3).normalized()
+		var z: Vector3 = (thumbs[side] - y * y.dot(thumbs[side])).normalized()
+		points[XrBody.MIDDLE_L + side] = wrist + y * 0.09
+		points[XrBody.INDEX_L + side] = wrist + y * 0.09 + z * 0.02
+		points[XrBody.LITTLE_L + side] = wrist + y * 0.075 - z * 0.04
 		var hip := Vector3(out * 0.1, 0.94 - down, 0.10)
 		var bent := sqrt(maxf(0.0, 0.43 * 0.43 - hip.distance_squared_to(ankle) * 0.25))
 		points[XrBody.KNEE_L + side] = (hip + ankle) * 0.5 + Vector3(0, 0, -bent)

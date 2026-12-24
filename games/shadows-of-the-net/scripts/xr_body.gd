@@ -12,11 +12,15 @@ const BodyFrame := preload("res://scripts/body_frame.gd")
 
 ## In the order the script below sends them.
 enum {HIPS, CHEST, NECK, SHOULDER_L, SHOULDER_R, ELBOW_L, ELBOW_R, WRIST_L, WRIST_R,
-		KNEE_L, KNEE_R, ANKLE_L, ANKLE_R, BALL_L, BALL_R, JOINTS}
+		KNEE_L, KNEE_R, ANKLE_L, ANKLE_R, BALL_L, BALL_R,
+		MIDDLE_L, MIDDLE_R, INDEX_L, INDEX_R, LITTLE_L, LITTLE_R, JOINTS}
 const JOINT_NAMES := ["hips", "chest", "neck", "left-arm-upper", "right-arm-upper",
 		"left-arm-lower", "right-arm-lower", "left-hand-wrist", "right-hand-wrist",
 		"left-lower-leg", "right-lower-leg", "left-foot-ankle", "right-foot-ankle",
-		"left-foot-ball", "right-foot-ball"]
+		"left-foot-ball", "right-foot-ball",
+		"left-hand-middle-phalanx-proximal", "right-hand-middle-phalanx-proximal",
+		"left-hand-index-phalanx-proximal", "right-hand-index-phalanx-proximal",
+		"left-hand-little-phalanx-proximal", "right-hand-little-phalanx-proximal"]
 ## Somebody who puts the headset on in a chair is not a very short person.
 const LEAST_EYE_HEIGHT := 1.45
 const MOST_EYE_HEIGHT := 2.1
@@ -26,6 +30,8 @@ const EYES_AHEAD := 0.065
 ## A hand that leaves the cameras' sight stays frozen where it was last seen,
 ## while the body goes on with the arm. Further apart than this, the hand is old.
 const HAND_IS_OLD := 0.15
+## How far fingers nobody can see are bent: like those of a hand at rest.
+const AT_REST := 0.3
 const FINGER_BEND := [1.4, 3.6, 3.6, 3.6, 3.6]
 
 ## The wearer's eye height when they stand, in metres.
@@ -211,9 +217,16 @@ func _arm(frame: RefCounted, side: int, hand: PackedVector3Array, grip: Transfor
 	elif body_wrist:
 		var wrist: Vector3 = at.call(WRIST_L + side)
 		var along: Vector3 = wrist - at.call(ELBOW_L + side)
+		# Only the knuckles tell which way the palm is turned.
+		var thumb := Basis(Vector3.UP, _yaw).z
+		if seen.call(MIDDLE_L + side) and seen.call(INDEX_L + side) and seen.call(LITTLE_L + side):
+			along = at.call(MIDDLE_L + side) - wrist
+			thumb = at.call(INDEX_L + side) - at.call(LITTLE_L + side)
 		frame.flags |= flag
 		put.call(BodyFrame.WRIST_L + side, wrist)
-		turn_to.call(BodyFrame.TURN_HAND_L + side, _basis(along, Basis(Vector3.UP, _yaw).z))
+		turn_to.call(BodyFrame.TURN_HAND_L + side, _basis(along, thumb))
+		for finger in 5:
+			frame.curls[side * 5 + finger] = AT_REST
 
 
 ## How far a finger is bent, 0..1, from its joints alone.

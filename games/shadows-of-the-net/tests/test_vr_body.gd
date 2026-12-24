@@ -5,6 +5,7 @@ extends "res://tests/test_case.gd"
 
 const BodyFrame := preload("res://scripts/body_frame.gd")
 const Person := preload("res://tests/fake_person.gd")
+const BodyRig := preload("res://scripts/body_rig.gd")
 const RoomAvatar := preload("res://scripts/room_avatar.gd")
 const XrBody := preload("res://scripts/xr_body.gd")
 
@@ -17,7 +18,7 @@ func suite_name() -> String:
 
 
 func plan() -> int:
-	return 70
+	return 76
 
 
 class FakeBridge extends Node:
@@ -40,6 +41,8 @@ func run() -> void:
 	_reads_a_person()
 	_reads_what_is_left()
 	_height_settles()
+	_thumbs()
+	_mouths_are_cheap()
 	await _limbs_follow_and_stay_whole()
 	await _feet_step()
 	await _stands_normally_again()
@@ -122,6 +125,16 @@ func _reads_what_is_left() -> void:
 	person.pose(false, true)
 	frame = person.frame()
 	eq(frame.flags, 15, "hands out of sight are where the body tracking puts them")
+	person.arms = [[Vector3(-1, 0.2, 0), Vector3(-0.1, 1, 0)], [Vector3(1, 0.2, 0), Vector3(0.1, 1, 0)]]
+	person.thumbs = [Vector3(1, 0, 0), Vector3(-1, 0, 0)]
+	person.pose()
+	var tracked: BodyFrame = person.frame()
+	person.pose(false, true)
+	frame = person.frame()
+	for side in 2:
+		var slot := BodyFrame.TURN_HAND_L + side
+		ok(frame.turns[slot].angle_to(tracked.turns[slot]) < 0.2, "with the palm turned the right way, side %d" % side)
+	person = Person.new()
 	person.pose()
 	var real := (person.frame() as BodyFrame).points[BodyFrame.WRIST_L]
 	for i in person.hands[0].size():
@@ -155,6 +168,32 @@ func _height_settles() -> void:
 		reader.build(0.1, person.head, person.hands, person.grips, person.body)
 	almost(reader.eye_height, 1.7, "standing up does", 0.001)
 	reader.free()
+
+
+func _thumbs() -> void:
+	for curl: float in [0.35, 0.8]:
+		var tip := BodyRig.thumb_joints(curl)[2]
+		ok(tip.x > 0.7 and tip.z < 1.0, "a thumb bent %.2f lies before the palm, not flat beside it" % curl)
+
+
+func _mouths_are_cheap() -> void:
+	var avatar := RoomAvatar.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(avatar)
+	avatar.assemble({"schemaVersion": 1, "head": {"family": "canid"}, "body": {"archetype": "canid"}})
+	avatar.set_openness(1.0)
+	var steps := 0
+	var last := avatar.rig.openness
+	for i in 72:
+		avatar._process(1.0 / 72.0)
+		steps += 1 if avatar.rig.openness != last else 0
+		last = avatar.rig.openness
+	ok(last == 1.0 and steps < 12, "a mouth opens fully in few steps (%d)" % steps)
+	avatar.wear(true)
+	avatar.set_openness(0.0)
+	for i in 72:
+		avatar._process(1.0 / 72.0)
+	eq(avatar.rig.openness, 1.0, "and the wearer's own, which nobody sees, is left alone")
+	avatar.free()
 
 
 ## Every kind of character, in poses that bend everything.

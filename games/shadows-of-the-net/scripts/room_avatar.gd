@@ -18,6 +18,9 @@ const BodyRig := preload("res://scripts/body_rig.gd")
 
 ## The mouth moves towards the amplitude it was sent instead of jumping to it.
 const MOUTH_SPEED := 18.0
+## A mouth is made anew for every step it opens, the dearest thing a talking
+## person does. This often is enough for the eye.
+const MOUTH_EVERY := 0.04
 
 var config: Dictionary = {}
 var rig: CharacterAssembler = null
@@ -31,6 +34,7 @@ var body_frame: BodyFrame = null
 var _face_scores: PackedByteArray = []
 var _openness := 0.0
 var _shown_openness := 0.0
+var _mouth_wait := MOUTH_EVERY
 
 
 ## Builds (or rebuilds) the person. Any value is safe: what cannot be used falls
@@ -55,8 +59,13 @@ func assemble(raw_config: Variant) -> void:
 func _process(delta: float) -> void:
 	if rig == null or not is_visible_in_tree():
 		return
-	if not is_equal_approx(_shown_openness, _openness):
-		_shown_openness = lerpf(_shown_openness, _openness, clampf(delta * MOUTH_SPEED, 0.0, 1.0))
+	_mouth_wait += delta
+	# Nobody sees their own mouth from inside their head.
+	if body.first_person or is_equal_approx(_shown_openness, _openness):
+		return
+	if _mouth_wait >= MOUTH_EVERY:
+		_shown_openness = lerpf(_shown_openness, _openness, clampf(MOUTH_EVERY * MOUTH_SPEED, 0.0, 1.0))
+		_mouth_wait = 0.0
 		if absf(_shown_openness - _openness) < 0.01:
 			_shown_openness = _openness
 		rig.set_openness(_shown_openness)
