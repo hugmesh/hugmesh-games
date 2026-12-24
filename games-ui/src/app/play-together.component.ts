@@ -172,7 +172,7 @@ export class InviteListComponent implements OnInit {
         }
       </ul>
 
-      <p><button type="button" class="hg-btn" (click)="choose.emit(solo)" data-testid="games-together-solo">Play on my own</button></p>
+      <p><button type="button" class="hg-btn" (click)="playSolo()" [disabled]="busy()" data-testid="games-together-solo">Play on my own</button></p>
 
       @if (error()) {
         <p class="hg-notice hg-notice--error" role="alert" data-testid="games-together-error">{{ error() }}</p>
@@ -253,6 +253,41 @@ export class PlayTogetherComponent implements OnInit {
         error: (err) => {
           this.busy.set(false);
           this.error.set(describeFailure(err));
+        },
+      });
+  }
+
+  /**
+   * Play alone. A launch with no session makes the game post every move as character 1 through the
+   * BFF's legacy single-controller path, which a member does not hold (every move answers 403 and the
+   * character never moves), so a solo player gets a private one-seat table for their own character.
+   * Without a character, or when the table cannot be made, fall back to the plain solo launch.
+   */
+  playSolo(): void {
+    const c = this.character();
+    if (!c || this.busy()) {
+      this.choose.emit(SOLO);
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    this.api
+      .create({
+        gameSlug: this.slug,
+        name: `Solo ${c.name ?? 'play'}`.slice(0, 60),
+        maxPlayers: 1,
+        visibility: 'private',
+        characterId: c.id,
+        slotIndex: 0,
+      })
+      .subscribe({
+        next: (session) => {
+          this.busy.set(false);
+          this.choose.emit({ session, slotIndex: 0, characterId: c.id, watching: false });
+        },
+        error: () => {
+          this.busy.set(false);
+          this.choose.emit(SOLO);
         },
       });
   }
