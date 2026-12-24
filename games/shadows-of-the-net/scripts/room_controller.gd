@@ -66,8 +66,6 @@ const STAGE_ACTION := "SOTN_STAGE"
 const MEDIA_ACTION := "SOTN_MEDIA"
 const WORLD_TYPE := "sotn.room"
 const MAX_SEATS := 16
-## What FaceLight in room.tscn does not reach; everything else is layer 1.
-const ROOM_LAYER := 2
 ## Minimum interval between authoritative world broadcasts (10 Hz — the rate
 ## the room already sustains for poses).
 ##
@@ -128,7 +126,6 @@ func _ready() -> void:
 	_local.set("surfaces", _surfaces)
 	_stage_spot.visible = false
 	_spawn_seat_cushions()
-	_keep_room_dark()
 
 	_local.set("stage_platform", $Chamber/StagePlatform)
 	_local.connect("pose_changed", _on_local_pose)
@@ -147,15 +144,6 @@ func _ready() -> void:
 		Mode.NATIVE:
 			_enter_as("local")
 	_mode_label.text = "shadows-of-the-net — %s mode" % Mode.keys()[mode].to_lower()
-
-
-## Everybody faces the table, so a soft light over its middle shows their faces.
-## It must not light the room, which is meant to be dark: the room's own surfaces
-## leave the layer that the light looks at.
-func _keep_room_dark() -> void:
-	for part: Node in [$Chamber, _surfaces, _seats]:
-		for mesh in part.find_children("*", "GeometryInstance3D", true, false):
-			(mesh as GeometryInstance3D).layers = ROOM_LAYER
 
 
 ## One low cushion mesh per seat anchor (kept out of the .tscn — 16 identical

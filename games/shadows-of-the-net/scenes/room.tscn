@@ -101,15 +101,6 @@ light_color = Color(0.5, 0.75, 0.9, 1)
 light_energy = 1.1
 omni_range = 9.0
 
-[node name="FaceLight" type="OmniLight3D" parent="Lights"]
-position = Vector3(0, 1.9, 0)
-light_color = Color(1, 0.93, 0.86, 1)
-light_energy = 1.6
-light_specular = 0.0
-light_cull_mask = 1
-omni_range = 11.0
-omni_attenuation = 0.6
-
 [node name="StageSpot" type="SpotLight3D" parent="Lights"]
 position = Vector3(-4.81, 4.5, -4.81)
 rotation = Vector3(-1.5708, 0, 0)
