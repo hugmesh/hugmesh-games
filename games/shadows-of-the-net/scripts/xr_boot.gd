@@ -22,9 +22,6 @@ extends Node
 const XrBody := preload("res://scripts/xr_body.gd")
 
 signal xr_state_changed(active: bool)
-## A pinch or a trigger pull; `ray` is where that hand points, in the headset's
-## own space, along -Z.
-signal pressed(ray: Transform3D)
 
 ## True while an immersive session is running.
 var xr_active := false
@@ -53,7 +50,6 @@ func _setup_webxr() -> void:
 	_webxr.session_started.connect(_on_webxr_session_started)
 	_webxr.session_ended.connect(_on_webxr_session_ended)
 	_webxr.session_failed.connect(_on_webxr_session_failed)
-	_webxr.selectstart.connect(_on_webxr_select)
 	# Async capability probe; result lands in _on_webxr_session_supported.
 	_webxr.is_session_supported("immersive-vr")
 	XrBody.install()
@@ -94,33 +90,6 @@ func enter_vr() -> bool:
 func exit_vr() -> void:
 	if _webxr != null and xr_active:
 		_webxr.uninitialize()
-		_on_webxr_session_ended()
-
-
-## Where the hands or controllers point, in the headset's own space.
-func hand_rays() -> Array[Transform3D]:
-	var out: Array[Transform3D] = []
-	for hand: StringName in [&"left_hand", &"right_hand"]:
-		var ray := _ray_of(XRServer.get_tracker(hand) as XRPositionalTracker)
-		if ray != Transform3D():
-			out.append(ray)
-	return out
-
-
-func _ray_of(tracker: XRPositionalTracker) -> Transform3D:
-	if tracker == null:
-		return Transform3D()
-	for pose_name: StringName in [&"aim", &"default"]:
-		var pose := tracker.get_pose(pose_name)
-		if pose != null and pose.has_tracking_data:
-			return pose.transform
-	return Transform3D()
-
-
-func _on_webxr_select(input_source_id: int) -> void:
-	var ray := _ray_of(_webxr.get_input_source_tracker(input_source_id))
-	if ray != Transform3D():
-		pressed.emit(ray)
 
 
 func _on_webxr_session_started() -> void:
@@ -132,8 +101,6 @@ func _on_webxr_session_started() -> void:
 
 
 func _on_webxr_session_ended() -> void:
-	if not xr_active:
-		return
 	get_viewport().use_xr = false
 	xr_active = false
 	xr_state_changed.emit(false)
