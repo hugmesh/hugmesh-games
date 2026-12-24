@@ -79,6 +79,9 @@ signal avatar_received(user_id: String, config: Variant, meta: Dictionary)
 ## nobody honours, which is how a protocol grows slots that lie.
 signal sticker_received(user_id: String, bytes: PackedByteArray)
 signal pose_received(user_id: String, x: float, z: float, yaw: float, seat: int)
+## Where somebody in VR has their head, hands and feet (body_frame.gd), 20 times
+## a second; nothing arrives for people without a headset.
+signal body_received(user_id: String, bytes: PackedByteArray)
 signal openness_received(user_id: String, value: float)
 signal blendshapes_received(user_id: String, weights: PackedByteArray)
 signal speaking_received(user_id: String, value: bool)
@@ -132,6 +135,7 @@ const SIGNATURES := {
 	"avatar": ["userId", "configJson", "mode", "sticker", "name"],
 	"sticker": ["userId", "b64", "mime"],
 	"pose": ["userId", "x", "z", "yaw", "seat"],
+	"body": ["userId", "b64"],
 	"openness": ["userId", "f"],
 	"blendshapes": ["userId", "b64"],
 	"speaking": ["userId", "value"],
@@ -192,6 +196,8 @@ const MAX_MEDIA_B64_CHARS := 5592408
 ## The host queues everything until `ready`; re-announce until it talks back so
 ## a host listener that attaches after the wasm boots still completes the
 ## handshake. ~1 s apart, then give up (the host is simply not there).
+## body_frame.gd's 89 bytes.
+const BODY_B64_CHARS := 120
 const READY_RETRY_INTERVAL := 1.0
 const READY_MAX_RETRIES := 15
 
@@ -443,6 +449,10 @@ func _dispatch(t: String, args: Array) -> void:
 		"pose":
 			pose_received.emit(_arg_str(args, 0), _arg_f(args, 1), _arg_f(args, 2),
 					_arg_f(args, 3), _arg_i(args, 4, -1))
+		"body":
+			var b64 := _arg_str(args, 1)
+			if b64.length() <= BODY_B64_CHARS:
+				body_received.emit(_arg_str(args, 0), Marshalls.base64_to_raw(b64))
 		"openness":
 			openness_received.emit(_arg_str(args, 0), clampf(_arg_f(args, 1), 0.0, 1.0))
 		"blendshapes":
@@ -504,6 +514,11 @@ func ready_acked() -> bool:
 
 func emit_local_pose(x: float, z: float, yaw: float, seat: int) -> void:
 	_emit("localPose", [x, z, yaw, seat], {"x": x, "z": z, "yaw": yaw, "seat": seat})
+
+
+func emit_local_body(bytes: PackedByteArray) -> void:
+	var b64 := Marshalls.raw_to_base64(bytes)
+	_emit("localBody", [b64], {"b64": b64})
 
 
 func emit_media_activate(surface_id: String) -> void:

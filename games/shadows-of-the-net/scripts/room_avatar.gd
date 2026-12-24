@@ -13,6 +13,9 @@ extends Node3D
 # avatar_manager owns this node and moves its PARENT. Everything under here is
 # rebuilt whenever a member's character changes.
 
+const BodyFrame := preload("res://scripts/body_frame.gd")
+const BodyRig := preload("res://scripts/body_rig.gd")
+
 ## The mouth moves towards the amplitude it was sent instead of jumping to it.
 const MOUTH_SPEED := 18.0
 
@@ -20,7 +23,12 @@ var config: Dictionary = {}
 var rig: CharacterAssembler = null
 ## Breathing, blinking and the rest, and whatever this person holds.
 var life: CharForgeLife = null
+## Moves the head, hands and feet of somebody who wears a headset.
+var body: BodyRig = null
+## The last of their movements, for whoever shows this person a second time.
+var body_frame: BodyFrame = null
 
+var _face_scores: PackedByteArray = []
 var _openness := 0.0
 var _shown_openness := 0.0
 
@@ -35,7 +43,12 @@ func assemble(raw_config: Variant) -> void:
 		add_child(rig)
 		life = CharForgeLife.new(rig)
 		add_child(life)
+		body = BodyRig.new()
+		body.setup(self, rig, life)
+		add_child(body)
 	rig.apply_config(config)
+	if body.first_person:
+		wear(true)
 	rig.set_openness(_shown_openness)
 
 
@@ -73,8 +86,45 @@ func set_blendshapes(weights: PackedByteArray) -> void:
 	if rig == null or weights.size() != CharacterAssembler.FACE_SCORE_COUNT:
 		return
 	rig.set_face_weights(weights)
+	_face_scores = weights
 	_openness = rig.openness
 	_shown_openness = rig.openness
+
+
+## Move as this frame says; they come many times a second while a headset is worn.
+func follow_body(frame: BodyFrame) -> void:
+	body_frame = frame
+	if body != null:
+		body.follow(frame)
+
+
+func leave_body() -> void:
+	body_frame = null
+	if body != null:
+		body.stop()
+
+
+## Look out of this person's eyes: no head in the way, nothing floating before it.
+func wear(worn: bool) -> void:
+	if body == null:
+		return
+	body.first_person = worn
+	body.exact = worn
+	for extra in life.get_children():
+		if extra is Node3D and extra.name != &"Held":
+			(extra as Node3D).visible = not worn
+
+
+## Wear the same face as `other` does this moment.
+func copy_face(other: Node3D) -> void:
+	if rig == null or other.rig == null:
+		return
+	if rig.expression != other.rig.expression:
+		rig.set_expression(other.rig.expression)
+	if other.rig.live_face.is_empty():
+		_openness = other._openness
+	elif _face_scores != other._face_scores:
+		set_blendshapes(other._face_scores)
 
 
 ## How high the top of the head is, so a name can float above any build.

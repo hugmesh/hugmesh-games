@@ -19,6 +19,8 @@ extends Node
 # Emits xr_state_changed(active) on every transition so the room controller
 # can swap cameras and the bridges can emit vrState(active) outward.
 
+const XrBody := preload("res://scripts/xr_body.gd")
+
 signal xr_state_changed(active: bool)
 
 ## True while an immersive session is running.
@@ -50,6 +52,7 @@ func _setup_webxr() -> void:
 	_webxr.session_failed.connect(_on_webxr_session_failed)
 	# Async capability probe; result lands in _on_webxr_session_supported.
 	_webxr.is_session_supported("immersive-vr")
+	XrBody.install()
 
 
 func _on_webxr_session_supported(session_mode: String, supported: bool) -> void:
@@ -78,7 +81,9 @@ func enter_vr() -> bool:
 	# local-floor is required and bounded-floor only optional.
 	_webxr.requested_reference_space_types = "bounded-floor, local-floor, local"
 	_webxr.required_features = "local-floor"
-	_webxr.optional_features = "bounded-floor"
+	# Hands and body move the player's character. A headset that has neither, or
+	# a player who says no, still gets VR.
+	_webxr.optional_features = "bounded-floor, hand-tracking, body-tracking"
 	return _webxr.initialize()
 
 
@@ -91,7 +96,8 @@ func _on_webxr_session_started() -> void:
 	get_viewport().use_xr = true
 	xr_active = true
 	xr_state_changed.emit(true)
-	print("[sotn] WebXR session started — reference space: %s" % _webxr.reference_space_type)
+	print("[sotn] WebXR session started — reference space: %s, granted: %s"
+			% [_webxr.reference_space_type, _webxr.enabled_features])
 
 
 func _on_webxr_session_ended() -> void:
