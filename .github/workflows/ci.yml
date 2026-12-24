@@ -108,6 +108,10 @@ jobs:
       options: --ipc=host
     steps:
       - uses: actions/checkout@v4
+      # The image's Node 22.19 is older than the Angular CLI's minimum (22.22.3).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Install nginx
         run: apt-get update -q && apt-get install -y -q --no-install-recommends nginx
       - name: Build the host and the federated remotes
