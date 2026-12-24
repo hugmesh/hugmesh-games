@@ -1,6 +1,6 @@
 # Decision 023 — Content-Security-Policy for the federated host shell
 
-**Status**: Accepted 2026-05-12. The first-cut policy is defence-in-depth next to the existing OWASP header set. The strict (nonce/hash-based) policy is tracked below.
+**Status**: Accepted 2026-05-12. Superseded in part 2026-12-24 by the strict, nonce-based policy (games #36): see [Strict policy (games #36)](#strict-policy-games-36). The first-cut sections below are kept as history.
 
 ## Context
 
@@ -74,7 +74,51 @@ The TLS conf had drifted from the plain conf. It lacked `Cross-Origin-Resource-P
 
 - The first cut had no `report-uri` / `report-to` directive. Both have since been added (see Follow-ups).
 
-## Path to strict CSP (follow-up)
+## Strict policy (games #36)
+
+Both nginx confs now ship:
+
+```
+default-src   'self';
+script-src    'self' 'nonce-$cspnonce' blob:;
+style-src     'self' 'nonce-$cspnonce';
+style-src-attr 'unsafe-inline';
+img-src       'self' data: blob:;
+font-src      'self' data:;
+connect-src   'self';
+worker-src    'self' blob:;
+frame-src     'self';
+frame-ancestors 'self';
+form-action   'self';
+base-uri      'self';
+object-src    'none';
+report-uri    /api/security/csp-report;
+report-to     csp
+```
+
+`$cspnonce` is `$request_id`, fresh per response (`map` at the top of each conf, the same mechanism as `games-ui/nginx.conf`). `sub_filter` in `location /` writes it into every `<script>` and `<style>` of `index.html` and onto `<app-root ngCspNonce="…">`, so Angular stamps it on the component styles it injects. Federated remotes share the host's Angular, so their styles carry it too.
+
+### Per-token inventory
+
+From the "Host CSP browser probe" CI job (`tests/csp/probe-host-csp.mjs`), first run 2026-12-24 on games PR #151. It builds the host and all 12 remotes, serves them through the real `frontend/nginx.conf` with a stand-in BFF, and loads 16 host routes plus both game remotes' modules in headless Chromium. Each row removes one token from the old header.
+
+| Token removed from the old header | What broke | Verdict |
+|---|---|---|
+| `script-src 'unsafe-eval'` | Nothing. Every route booted, no violations. The vendored es-module-shims 2.8 loads modules with `import(blob:)`, not `new Function`. | Dropped. |
+| `script-src 'unsafe-inline'` | Every route: the inline scripts in the built `index.html` (beasties' stylesheet media swap among them) were refused and the host did not boot. | Replaced by the nonce. |
+| `script-src blob:` | Every route: es-module-shims' `blob:` module URLs were refused and the host did not boot. | Kept. Under the nonce header Chromium booted without it in the probe; kept until that difference is understood, since other browsers may take the blob path. |
+| `style-src 'unsafe-inline'` | Every route: the inline critical-CSS `<style>` and Angular's runtime component styles were refused (pages still booted, unstyled). `/admin/docs` also sets inline style attributes. | Replaced by the nonce for `<style>`, plus `style-src-attr 'unsafe-inline'` for attributes. |
+
+Under the new header every route boots with zero violations. Removing `style-src-attr 'unsafe-inline'` brings back the attribute violations on `/admin/docs` (the api-docs remote); fixing those templates would let it go.
+
+The Godot and web-native game documents are not covered by this header: `/_remotes/wasm-fragment/` sets its own headers, so `wasm-fragment/nginx.conf` sends their policy.
+
+### Guards
+
+- `tests/csp/host-csp.test.mjs` (CI job "Host CSP header pinned") pins the header above in both confs, keeps them identical, requires the nonce `map` and `sub_filter` lines, and fails on any `'unsafe-*'` in script-src or style-src (only `style-src-attr 'unsafe-inline'` is allowed).
+- `tests/csp/probe-host-csp.mjs` (CI job "Host CSP browser probe") fails if the shipped header breaks a route the old header booted, or raises any violation. Its table lands in the job summary. `node tests/csp/probe-host-csp.mjs --serve` serves the built host under the shipped header on `http://127.0.0.1:18080/` for a manual look.
+
+## Path to strict CSP (follow-up, first cut)
 
 Three steps remove both `'unsafe-eval'` and `'unsafe-inline'`:
 
@@ -90,7 +134,7 @@ The inline `<script type="esms-options">{ "shimMode": true }</script>` block in 
 
 Each is its own follow-up before the token can go. Move beasties to a runtime stylesheet load. Nonce the dynamic script tags es-module-shims emits, or wait for step 2 to drop shimMode. Override the CSP iframe-side on the wasm-fragment proxy. The `esms-options` move was the cheapest of the four. It remains the cleanest example of the strict-CSP migration.
 
-### Step 2 — disable `shimMode`  🚧 BLOCKED on federation builder
+### Step 2 — disable `shimMode`  ✅ NOT NEEDED for CSP (games #36: shimMode no longer needs `'unsafe-eval'`)
 
 `shimMode: true` is why es-module-shims calls `new Function(...)` (hence `'unsafe-eval'`). To drop it, the `@angular-architects/native-federation` build must emit plain `<script type="module">` tags instead of `<script type="module-shim">`. The builder hardcodes `module-shim`. Native browsers ignore those scripts, and the SPA fails to bootstrap.
 
@@ -101,7 +145,7 @@ Ways forward (each its own PR):
 
 Until one lands, `script-src 'unsafe-eval'` stays. `script-src 'self'` narrows it, so the worst case still needs planted code to clear sanitisation.
 
-### Step 3 — `ngCspNonce`  🚧 BLOCKED on per-request nonce flow
+### Step 3 — `ngCspNonce`  ✅ DONE (games #36, via nginx `$request_id` + `sub_filter`)
 
 Angular's component encapsulation injects a `<style>` element per component at runtime. That needs either:
 - `style-src 'unsafe-inline'` (today), OR
@@ -125,6 +169,7 @@ The steps are independent and each lands as its own PR. Together they give a "st
 
 ## Follow-ups
 
-- Strict CSP (drop both `'unsafe-*'` tokens) through the three-step plan above.
+- ~~Strict CSP (drop both `'unsafe-*'` tokens) through the three-step plan above.~~ — done in games #36, see [Strict policy (games #36)](#strict-policy-games-36).
+- Drop `style-src-attr 'unsafe-inline'` once the api-docs remote stops setting inline style attributes.
 - ~~`report-to` / `report-uri` directive + a BFF endpoint that collects + aggregates violations.~~ — done. Both nginx configs ship `report-uri /api/security/csp-report` and a `Report-To: {"group":"csp",...}` header pointing at the same endpoint. `CspReportController` accepts both formats (legacy `application/csp-report`, modern `application/reports+json`) at `/api/security/csp-report` and only logs at WARN. It is allow-listed in `SecurityConfig.PUBLIC_PATHS` (as `/api/security/**`) because browsers POST reports unauthenticated. ClickHouse storage waits until the WARN stream proves useful in aggregate.
 - Per-route tightening: `/login` does not need `worker-src blob:`, and `/admin` does not need `frame-src 'self'`. The gain is small until the strict policy lands.

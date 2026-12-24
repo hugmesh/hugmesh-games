@@ -25,7 +25,7 @@ const read = f => fs.readFileSync(path.join(REPO, f), 'utf8');
 
 const PINNED =
   "default-src 'self'; script-src 'self' 'nonce-$cspnonce' blob:; style-src 'self' 'nonce-$cspnonce'; " +
-  "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; " +
+  "style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; " +
   "frame-src 'self'; frame-ancestors 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; " +
   'report-uri /api/security/csp-report; report-to csp';
 
@@ -51,10 +51,13 @@ for (const conf of CONFS) {
     assert.equal(n, 1);
   });
 
-  test(`${conf} keeps 'unsafe-*' out of script-src and style-src`, () => {
+  test(`${conf} keeps 'unsafe-*' out of script-src and style-src(-elem)`, () => {
     for (const d of parseCsp(cspFromConf(read(conf)))) {
       if (!/^(script|style)-src/.test(d.name)) continue;
       for (const s of d.srcs) {
+        // The one allowed exception: inline style ATTRIBUTES, which cannot
+        // run script (the api-docs remote sets them; see nginx.conf).
+        if (d.name === 'style-src-attr' && s === "'unsafe-inline'") continue;
         assert.ok(!/^'unsafe-/.test(s), `${d.name} carries ${s}`);
         assert.ok(s !== '*' && s !== 'data:' && !/^https?:$/.test(s), `${d.name} carries ${s}`);
       }

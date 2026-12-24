@@ -241,7 +241,12 @@ function startStub(reports) {
       const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
       if (url.pathname === '/api/security/csp-report') { reports.push(body); res.writeHead(204); return res.end(); }
       if (url.pathname === '/api/federation/manifest') return json(200, manifest);
-      if (url.pathname === '/api/me/ban-status') return json(200, { banned: false });
+      // The /banned page sends a signed-in user who is NOT banned back to
+      // '/', so answer "banned" only to requests made from that page.
+      if (url.pathname === '/api/me/ban-status') {
+        const from = (() => { try { return new URL(req.headers.referer ?? '').pathname; } catch { return ''; } })();
+        return json(200, from === '/banned' ? { banned: true, reason: 'csp probe' } : { banned: false });
+      }
       if (url.pathname.includes('/stream')) { res.writeHead(204); return res.end(); }
       // Everything else: an empty, well-formed answer. Pages may show
       // "nothing here yet"; that's fine, the probe is about the policy.
