@@ -127,3 +127,4 @@ docs/publishing/videos/
 
 # GitLab CI: uid-mapped container HOME for the test stage (Maven repo cache).
 .ci-home/
+csp-probe/

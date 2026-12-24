@@ -83,3 +83,54 @@ jobs:
       - run: |
           bash scripts/test-check-wiki-contributor-pointers.sh
           bash scripts/check-wiki-contributor-pointers.sh
+
+  # games #36 / decision 023: the host shell's Content-Security-Policy.
+  host-csp-guard:
+    name: Host CSP header pinned (node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/csp/host-csp.test.mjs
+
+  # Builds the host + every federated remote, serves them through the real frontend/nginx.conf and loads
+  # every host route in headless Chromium, once per policy: the pre-#36 header, that header with each
+  # unsafe token removed, and the shipped header. Fails if the shipped header breaks a route or raises any
+  # CSP violation. The per-token table lands in the job summary and the csp-probe artifact.
+  # Runs in Playwright's own image: the hosted Ubuntu runner won't install this Playwright's browser.
+  host-csp-probe:
+    name: Host CSP browser probe (Playwright)
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      # The image's Node 22.19 is older than the Angular CLI's minimum (22.22.3).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install nginx
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends nginx
+      - name: Build the host and the federated remotes
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx ng build hugmesh-games-frontend --configuration production
+          for p in login admin mod publisher games-rpg-maker games-vn-maker games-three-wizards \
+                   games-dodecahedron api-docs registration banned producer-registration; do
+            npx ng build "$p" --configuration production
+          done
+      - name: Install playwright-core
+        working-directory: e2e
+        run: npm ci --no-audit --no-fund
+      - name: Probe
+        run: node tests/csp/probe-host-csp.mjs --dist frontend/dist --out csp-probe --settle 2500
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csp-probe
+          path: csp-probe/
+          if-no-files-found: ignore
