@@ -61,6 +61,7 @@ extends Node3D
 const BodyFrame := preload("res://scripts/body_frame.gd")
 const RoomAvatar := preload("res://scripts/room_avatar.gd")
 const SelfView := preload("res://scripts/self_view.gd")
+const ExitSign := preload("res://scripts/exit_sign.gd")
 const XrBody := preload("res://scripts/xr_body.gd")
 
 enum Mode { SESSION, MATRIX, NATIVE }
@@ -73,6 +74,8 @@ const WORLD_TYPE := "sotn.room"
 const MAX_SEATS := 16
 ## What FaceLight in room.tscn does not reach; everything else is layer 1.
 const ROOM_LAYER := 2
+## The surface id of the monitor with the chat of the room.
+const CHAT_WALL := "chat"
 ## A wearer's movements go out 20 times a second.
 const BODY_INTERVAL := 0.05
 ## Minimum interval between authoritative world broadcasts (10 Hz — the rate
@@ -97,6 +100,7 @@ var mode: Mode = Mode.SESSION
 @onready var _chat3d: Node = $Chat3DBridge
 @onready var _avatars: Node3D = $Avatars
 @onready var _surfaces: Node3D = $Surfaces
+@onready var _chat_wall: Node3D = $ChatWall
 @onready var _seats: Node3D = $Seats
 @onready var _stage_anchor: Node3D = $StageAnchor
 @onready var _local: Node3D = $DesktopRig
@@ -107,6 +111,7 @@ var mode: Mode = Mode.SESSION
 
 var _xr_body := XrBody.new()
 var _self_view := SelfView.new()
+var _exit_sign := ExitSign.new()
 ## The wearer's own character, or null outside VR.
 var _worn: RoomAvatar = null
 var _recenter := false
@@ -157,6 +162,9 @@ func _ready() -> void:
 	add_child(_xr_body)
 	_xr_body.setup(_xr_rig)
 	add_child(_self_view)
+	add_child(_exit_sign)
+	_exit_sign.chosen.connect(XrBoot.exit_vr)
+	XrBoot.pressed.connect(func(ray: Transform3D) -> void: _exit_sign.press(_in_room(ray)))
 
 	match mode:
 		Mode.SESSION:
@@ -172,7 +180,7 @@ func _ready() -> void:
 ## It must not light the room, which is meant to be dark: the room's own surfaces
 ## leave the layer that the light looks at.
 func _keep_room_dark() -> void:
-	for part: Node in [$Chamber, _surfaces, _seats]:
+	for part: Node in [$Chamber, _surfaces, _chat_wall, _seats]:
 		for mesh in part.find_children("*", "GeometryInstance3D", true, false):
 			(mesh as GeometryInstance3D).layers = ROOM_LAYER
 
@@ -222,7 +230,19 @@ func _wear_headset(delta: float) -> void:
 	var frame: BodyFrame = _xr_body.sample(delta)
 	if frame == null:
 		return
+	# The wearer's size can change below; the camera follows only a frame later.
+	var head: Vector3 = _xr_rig.get_node("XRCamera").position / _xr_rig.world_scale
 	move_wearer(frame, _xr_body.standing, _xr_body.eye_height, delta)
+	_exit_sign.follow(_in_room(Transform3D(Basis(), head)).origin, wrapf(_xr_rig.rotation.y + _xr_body.standing.z, -PI, PI))
+	var rays: Array[Transform3D] = []
+	for ray in XrBoot.hand_rays():
+		rays.append(_in_room(ray))
+	_exit_sign.hover(rays)
+
+
+## From the headset's own space, in metres, to the room's.
+func _in_room(at: Transform3D) -> Transform3D:
+	return _xr_rig.global_transform * Transform3D(at.basis, at.origin * _xr_rig.world_scale)
 
 
 ## `standing` is where the wearer is in the headset's own space (x, z, yaw).
@@ -696,10 +716,16 @@ func _on_expression(user_id: String, label: String) -> void:
 
 
 func _on_place_media(surface_id: String, meta: Dictionary, image_bytes: PackedByteArray) -> void:
+	if surface_id == CHAT_WALL:
+		_chat_wall.call("show_picture", image_bytes)
+		return
 	_surfaces.call("place", surface_id, meta, image_bytes)
 
 
 func _on_clear_media(surface_id: String) -> void:
+	if surface_id == CHAT_WALL:
+		_chat_wall.call("clear")
+		return
 	_surfaces.call("clear", surface_id)
 
 
@@ -862,6 +888,7 @@ func _on_xr_state(active: bool) -> void:
 	else:
 		_worn = null
 		_self_view.leave()
+		_exit_sign.leave()
 	if mode == Mode.MATRIX:
 		_chat3d.call("emit_vr_state", active)
 

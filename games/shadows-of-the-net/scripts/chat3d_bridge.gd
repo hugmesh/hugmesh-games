@@ -93,7 +93,8 @@ signal local_user_set(user_id: String)
 signal enter_vr_requested()
 
 ## surfaceId grammar (same regex the scene event clamps to server-side).
-const SURFACE_RE := "^(table-[1-6]|screen-[1-4]|stage)$"
+## `chat` is the monitor with the chat of the room; the host page alone fills it.
+const SURFACE_RE := "^(table-[1-6]|screen-[1-4]|stage|chat)$"
 
 ## How a participant chose to appear (matrix-ui `AVATAR_MODES`): a
 ## character-forge config, a seeded random guest, or a flat VN sticker
