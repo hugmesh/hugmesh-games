@@ -29,7 +29,7 @@ func suite_name() -> String:
 
 ## See test_case.plan() — pinned so an aborted suite cannot report green.
 func plan() -> int:
-	return 72
+	return 75
 
 
 func run() -> void:
@@ -126,6 +126,7 @@ func _signature_table_matches_design_section_5() -> void:
 		# changes essentially never, and megabytes do not belong on a hot path.
 		"sticker": ["userId", "b64", "mime"],
 		"pose": ["userId", "x", "z", "yaw", "seat"],
+		"body": ["userId", "b64"],
 		"openness": ["userId", "f"],
 		"blendshapes": ["userId", "b64"],
 		"speaking": ["userId", "value"],
@@ -171,7 +172,7 @@ func _matrix_channels_are_wired() -> void:
 	room.call("_setup_matrix")
 	for pair in [["roster_received", "_on_roster"], ["avatar_received", "_on_avatar"],
 			["sticker_received", "_on_sticker"],
-			["pose_received", "_on_pose"], ["openness_received", "_on_openness"],
+			["pose_received", "_on_pose"], ["body_received", "_on_body"], ["openness_received", "_on_openness"],
 			["blendshapes_received", "_on_blendshapes"], ["speaking_received", "_on_speaking"],
 			["expression_received", "_on_expression"], ["place_media_received", "_on_place_media"],
 			["clear_media_received", "_on_clear_media"], ["stage_received", "_on_stage"],

@@ -22,6 +22,7 @@ extends Node3D
 # config — which is the normal roster→avatar order, i.e. everyone.
 
 const RoomAvatar := preload("res://scripts/room_avatar.gd")
+const BodyFrame := preload("res://scripts/body_frame.gd")
 const FaceMap := preload("res://forge/face_map.gd")
 ## Reused for its decoder, not for its nodes: sniff_format/decode_image are the
 ## room's ONE place that turns bytes into an Image, so a billboard sticker and a
@@ -252,11 +253,60 @@ func _animate_plate(av: Dictionary, delta: float) -> void:
 ## that decides which of the two is visible — the avatar envelope's `mode` slot
 ## and the `sticker` byte channel are two producers for the same question, and
 ## they must not each grow their own copy of the answer.
+## Head, hands and feet of somebody in VR. `bytes` come from another member, so
+## anything that is not a whole frame is dropped. Unlike the other channels this
+## one never brings a member in: a late frame must not bring back who has left.
+func set_body(key: String, bytes: PackedByteArray) -> void:
+	if key == local_key or not _avatars.has(key):
+		return
+	var frame: BodyFrame = BodyFrame.decode(bytes)
+	if frame != null:
+		(_avatars[key]["rig"] as RoomAvatar).follow_body(frame)
+
+
+## The wearer's own body, this very frame: it must be where they feel it is, so
+## nothing here is smoothed, and neither seat nor stage holds it.
+func wear_body(key: String, frame: BodyFrame, at: Vector3, yaw: float) -> void:
+	if not _avatars.has(key):
+		return
+	var av: Dictionary = _avatars[key]
+	av["target_pos"] = at
+	av["target_yaw"] = yaw
+	(av["root"] as Node3D).position = at
+	(av["root"] as Node3D).rotation.y = yaw
+	(av["rig"] as RoomAvatar).follow_body(frame)
+
+
+## Take `key`'s own view, or leave it. Returns the character, or null when they
+## are here as a flat picture and have no body to look down at.
+func wear(key: String, worn: bool) -> RoomAvatar:
+	if not _avatars.has(key):
+		return null
+	var av: Dictionary = _avatars[key]
+	var rig := av["rig"] as RoomAvatar
+	av["worn"] = worn
+	rig.wear(worn)
+	if not worn:
+		rig.leave_body()
+	_show_worn(av)
+	return null if (av["billboard"] as MeshInstance3D).visible else rig
+
+
+## Nobody wants their own name, ring or picture hanging before their eyes.
+func _show_worn(av: Dictionary) -> void:
+	var worn: bool = av.get("worn", false)
+	(av["label"] as Node3D).visible = not worn
+	if worn:
+		(av["ring"] as Node3D).visible = false
+	(av["root"] as Node3D).visible = not (worn and (av["billboard"] as MeshInstance3D).visible)
+
+
 func _show_billboard(av: Dictionary, on: bool) -> void:
 	var billboard: Variant = av["billboard"]
 	if is_instance_valid(billboard):
 		(billboard as MeshInstance3D).visible = on
 	(av["rig"] as Node3D).visible = not on
+	_show_worn(av)
 	_place_overhead(av)
 
 
@@ -484,7 +534,7 @@ func set_speaking(key: String, value: bool) -> void:
 	# of the rig now (see the node-shape note at the top) so it survives every
 	# re-assemble — the guard just keeps a future regression non-fatal.
 	if is_instance_valid(ring):
-		(ring as MeshInstance3D).visible = value
+		(ring as MeshInstance3D).visible = value and not _avatars[key].get("worn", false)
 
 
 ## Stage grant: move onto the stage platform; revoke: return to last seat/pose.
@@ -504,14 +554,6 @@ func set_stage(key: String, value: bool) -> void:
 
 func position_of(key: String) -> Vector3:
 	return (_avatars[key]["root"] as Node3D).position if _avatars.has(key) else Vector3.ZERO
-
-
-## Hide/show a participant (the local avatar is hidden while an XR session runs
-## so the wearer doesn't see their own head geometry). Hides the whole
-## participant node — rig, nametag and speaking ring together.
-func set_visible_for(key: String, value: bool) -> void:
-	if _avatars.has(key):
-		(_avatars[key]["root"] as Node3D).visible = value
 
 
 func _seat_anchor(seat: int) -> Node3D:
