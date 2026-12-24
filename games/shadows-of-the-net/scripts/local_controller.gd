@@ -10,9 +10,8 @@ extends Node3D
 # The node owns the LOCAL participant's pose (x, z, yaw, seat) in every mode;
 # room_controller.gd relays pose_changed to the active transport (session
 # movement channel or Chat3D.localPose) throttled to ~10 Hz. In XR the desktop
-# camera is disabled and the pose is where the wearer's body is: they walk by
-# walking (no artificial locomotion). `anchor` is where they came in, sat down
-# or took the stage; the room lays the headset's own space over it.
+# camera is disabled and yaw follows the headset instead (v1: XR users stay
+# at their seat — no artificial-locomotion pass yet).
 
 signal pose_changed(x: float, z: float, yaw: float, seat: int)
 signal seat_clicked(seat: int)
@@ -21,8 +20,6 @@ signal surface_clicked(surface_id: String)
 ## stage. Arbitration is NOT local: room_controller relays it and waits for the
 ## authoritative grant, exactly like a seat claim.
 signal stage_clicked()
-## The player was put somewhere else.
-signal placed()
 
 const WALK_SPEED := 2.6
 const ROOM_RADIUS := 8.6
@@ -41,8 +38,6 @@ var stage_platform: Node3D = null
 var pos := Vector3(0, 0, 3.5)
 var yaw := PI            # facing the room center from +Z
 var seat := -1
-## x, z and yaw of the place the player was last put at.
-var anchor := Vector3(0, 3.5, PI)
 
 var _cam_yaw := 0.0      # behind the player, who looks at the table
 var _cam_pitch := 0.35
@@ -62,23 +57,6 @@ func _ready() -> void:
 
 func _on_xr_state(active: bool) -> void:
 	_camera.current = not active
-	if active:
-		_place()
-	else:
-		_dirty = true
-
-
-func _place() -> void:
-	anchor = Vector3(pos.x, pos.z, yaw)
-	placed.emit()
-
-
-## Where the wearer of a headset really is.
-func follow(at: Vector3, facing: float) -> void:
-	if absf(at.x - pos.x) + absf(at.z - pos.z) > 0.005 or absf(angle_difference(yaw, facing)) > 0.01:
-		pos = Vector3(at.x, 0, at.z)
-		yaw = facing
-		_dirty = true
 
 
 func _process(delta: float) -> void:
@@ -188,8 +166,8 @@ func _handle_click(screen_pos: Vector2) -> void:
 	var nearest_d := SEAT_SNAP_DIST
 	if seats_root != null:
 		for i in seats_root.get_child_count():
-			var chair := seats_root.get_child(i) as Node3D
-			var d := Vector2(hit.x - chair.position.x, hit.z - chair.position.z).length()
+			var anchor := seats_root.get_child(i) as Node3D
+			var d := Vector2(hit.x - anchor.position.x, hit.z - anchor.position.z).length()
 			if d < nearest_d:
 				nearest_d = d
 				nearest = i
@@ -217,18 +195,16 @@ func _hit_stage(hit: Vector3) -> bool:
 func sit(seat_index: int) -> void:
 	if seats_root == null or seat_index < 0 or seat_index >= seats_root.get_child_count():
 		return
-	var chair := seats_root.get_child(seat_index) as Node3D
+	var anchor := seats_root.get_child(seat_index) as Node3D
 	# Only when the seat is new: the host repeats the seat map on every tick, and
 	# the view must stay where the player turned it.
 	var moved := seat != seat_index
 	seat = seat_index
 	_walk_target = Vector3.INF
-	if moved or not XrBoot.xr_active:
-		pos = Vector3(chair.position.x, 0, chair.position.z)
-		yaw = atan2(-chair.position.x, -chair.position.z)
+	pos = Vector3(anchor.position.x, 0, anchor.position.z)
+	yaw = atan2(-anchor.position.x, -anchor.position.z)
 	if moved:
 		_cam_yaw = yaw + PI
-		_place()
 	_dirty = true
 	_update_camera()
 
@@ -251,6 +227,5 @@ func stand_at(point: Vector3) -> void:
 	pos = Vector3(point.x, 0, point.z)
 	yaw = atan2(-point.x, -point.z)
 	_cam_yaw = yaw + PI
-	_place()
 	_dirty = true
 	_update_camera()

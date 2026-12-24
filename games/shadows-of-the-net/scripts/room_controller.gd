@@ -58,11 +58,6 @@ extends Node3D
 # here. Chat3D.enterVR() therefore brings the in-scene Enter VR button to the
 # middle of the room, large, for the player to press.
 
-const BodyFrame := preload("res://scripts/body_frame.gd")
-const RoomAvatar := preload("res://scripts/room_avatar.gd")
-const SelfView := preload("res://scripts/self_view.gd")
-const XrBody := preload("res://scripts/xr_body.gd")
-
 enum Mode { SESSION, MATRIX, NATIVE }
 
 const POSE_ACTION := "SOTN_POSE"
@@ -73,8 +68,6 @@ const WORLD_TYPE := "sotn.room"
 const MAX_SEATS := 16
 ## What FaceLight in room.tscn does not reach; everything else is layer 1.
 const ROOM_LAYER := 2
-## A wearer's movements go out 20 times a second.
-const BODY_INTERVAL := 0.05
 ## Minimum interval between authoritative world broadcasts (10 Hz — the rate
 ## the room already sustains for poses).
 ##
@@ -104,13 +97,6 @@ var mode: Mode = Mode.SESSION
 @onready var _stage_spot: SpotLight3D = $Lights/StageSpot
 @onready var _vr_button: Button = $Ui/EnterVrButton
 @onready var _mode_label: Label = $Ui/ModeLabel
-
-var _xr_body := XrBody.new()
-var _self_view := SelfView.new()
-## The wearer's own character, or null outside VR.
-var _worn: RoomAvatar = null
-var _recenter := false
-var _body_wait := 0.0
 
 # ── session-mode room state ──────────────────────────────────────────────────
 # The host OWNS these; every guest MIRRORS them from the authoritative world
@@ -152,11 +138,6 @@ func _ready() -> void:
 	_surfaces.connect("surface_activated", _on_surface_activated)
 	XrBoot.xr_state_changed.connect(_on_xr_state)
 	_vr_button.pressed.connect(_on_vr_button)
-	_local.connect("placed", func() -> void: _recenter = true)
-	_xr_body.name = "XrBody"
-	add_child(_xr_body)
-	_xr_body.setup(_xr_rig)
-	add_child(_self_view)
 
 	match mode:
 		Mode.SESSION:
@@ -213,41 +194,12 @@ func _process(delta: float) -> void:
 	# Keep the Enter-VR affordance honest: web + supported + not already in VR.
 	_vr_button.visible = OS.has_feature("web") \
 			and XrBoot.web_xr_supported and not XrBoot.xr_active
-	if XrBoot.xr_active and _local_key != "":
-		_wear_headset(delta)
-
-
-## One frame in VR: the player's character does what the player does.
-func _wear_headset(delta: float) -> void:
-	var frame: BodyFrame = _xr_body.sample(delta)
-	if frame == null:
-		return
-	move_wearer(frame, _xr_body.standing, _xr_body.eye_height, delta)
-
-
-## `standing` is where the wearer is in the headset's own space (x, z, yaw).
-func move_wearer(frame: BodyFrame, standing: Vector3, eye_height: float, delta: float) -> void:
-	# The wearer is as tall as their character, so its hands are where theirs are.
-	var scale := _worn.body.eye_height() / eye_height if _worn != null else 1.0
-	_xr_rig.world_scale = scale
-	if _recenter:
-		# Whatever way they faced when VR began, they start at their place, looking
-		# at the table. Browsers disagree on where the middle of a floor is.
-		_recenter = false
-		var anchor: Vector3 = _local.get("anchor")
-		_xr_rig.rotation.y = anchor.z - standing.z
-		_xr_rig.position = Vector3(anchor.x, 0, anchor.y) \
-				- _xr_rig.basis * Vector3(standing.x, 0, standing.y) * scale
-		if _worn != null:
-			_self_view.show_before(_worn, Vector3(anchor.x, 0, anchor.y), anchor.z)
-	var at := _xr_rig.transform * (Vector3(standing.x, 0, standing.y) * scale)
-	var yaw := wrapf(_xr_rig.rotation.y + standing.z, -PI, PI)
-	_local.call("follow", at, yaw)
-	_avatars.call("wear_body", _local_key, frame, at, yaw)
-	_body_wait -= delta
-	if _body_wait <= 0.0 and mode == Mode.MATRIX:
-		_body_wait = BODY_INTERVAL
-		_chat3d.call("emit_local_body", frame.encode())
+	# XR rig follows the local pose (v1: no artificial locomotion — the local
+	# seat/pose is the play space anchor).
+	if XrBoot.xr_active and _local != null:
+		_xr_rig.position = Vector3(_local.get("pos").x, 0, _local.get("pos").z)
+		# A headset looks down -Z; the room's forward is +Z.
+		_xr_rig.rotation.y = float(_local.get("yaw")) + PI
 
 # ═════════════════════════════════════════════════════════════════════════════
 # session mode
@@ -602,7 +554,6 @@ func _setup_matrix() -> void:
 	_chat3d.connect("avatar_received", _on_avatar)
 	_chat3d.connect("sticker_received", _on_sticker)
 	_chat3d.connect("pose_received", _on_pose)
-	_chat3d.connect("body_received", _on_body)
 	_chat3d.connect("openness_received", _on_openness)
 	_chat3d.connect("blendshapes_received", _on_blendshapes)
 	_chat3d.connect("speaking_received", _on_speaking)
@@ -657,10 +608,6 @@ func _on_sticker(user_id: String, bytes: PackedByteArray) -> void:
 func _on_pose(user_id: String, x: float, z: float, yaw: float, seat: int) -> void:
 	if user_id != _local_key:
 		_avatars.call("set_pose", user_id, x, z, yaw, seat)
-
-
-func _on_body(user_id: String, bytes: PackedByteArray) -> void:
-	_avatars.call("set_body", user_id, bytes)
 
 
 func _on_openness(user_id: String, value: float) -> void:
@@ -730,8 +677,6 @@ func _enter_as(key: String) -> void:
 	_avatars.set("local_key", key)
 	_avatars.call("ensure", key)
 	_local.call("stand_at", _avatars.call("entry_point", key))
-	if XrBoot.xr_active:
-		_worn = _avatars.call("wear", key, true)
 
 
 func _on_enter_vr_requested() -> void:
@@ -758,7 +703,7 @@ func _offer_vr(large: bool) -> void:
 # ═════════════════════════════════════════════════════════════════════════════
 
 func _on_local_pose(x: float, z: float, yaw: float, seat: int) -> void:
-	if _local_key != "" and not XrBoot.xr_active:
+	if _local_key != "":
 		_avatars.call("set_pose", _local_key, x, z, yaw, seat)
 	match mode:
 		Mode.SESSION:
@@ -771,8 +716,7 @@ func _on_local_pose(x: float, z: float, yaw: float, seat: int) -> void:
 		Mode.MATRIX:
 			# Matrix mode has no in-game arbiter: the host page owns the seat
 			# map and reads it straight off localPose, so no separate channel.
-			# In VR a chair holds nobody: they are where they are.
-			_chat3d.call("emit_local_pose", x, z, yaw, -1 if XrBoot.xr_active else seat)
+			_chat3d.call("emit_local_pose", x, z, yaw, seat)
 
 
 func _on_local_seat_clicked(seat: int) -> void:
@@ -855,13 +799,7 @@ func _on_xr_state(active: bool) -> void:
 	if active:
 		_offer_vr(false)
 	if _local_key != "":
-		_worn = _avatars.call("wear", _local_key, active)
-	if active:
-		_xr_body.start()
-		_recenter = true
-	else:
-		_worn = null
-		_self_view.leave()
+		_avatars.call("set_visible_for", _local_key, not active)
 	if mode == Mode.MATRIX:
 		_chat3d.call("emit_vr_state", active)
 

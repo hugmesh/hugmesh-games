@@ -117,7 +117,7 @@ interface installed on the iframe window (`scripts/chat3d_bridge.gd`):
   `avatar(userId, configJson, mode, sticker, name)`,
   `sticker(userId, b64, mime)`,
   `pose(userId,x,z,yaw,seat)`,
-  `body(userId, base64-uint8[89])`, `openness(userId,f)`, `blendshapes(userId, base64-uint8[52])`,
+  `openness(userId,f)`, `blendshapes(userId, base64-uint8[52])`,
   `speaking(userId,bool)`, `expression(userId,label)`,
   `placeMedia(surfaceId, metaJson, pngBase64|null)`, `clearMedia(surfaceId)`,
   `stage(userId,bool)`, `setLocal(userId)`, `enterVR()`.
@@ -184,8 +184,7 @@ interface installed on the iframe window (`scripts/chat3d_bridge.gd`):
   and `stage` from the moderator-gated stage grant (the "Take the stage" button).
   `tests/test_chat3d_convergence.gd` pins the receivers here.
 * Out (`Chat3D.onEmit` callback + postMessage): `ready()`,
-  `localPose(x,z,yaw,seat)` at about 10 Hz, `localBody(base64-uint8[89])` at
-  about 20 Hz and only in VR (see [XR](#xr)), `mediaActivate(surfaceId)`,
+  `localPose(x,z,yaw,seat)` at about 10 Hz, `mediaActivate(surfaceId)`,
   `vrState(active)`.
 * **`ready()` is the handshake, and it is not optional.** `Chat3dHostComponent`
   queues *every* outbound envelope (roster / avatar / setLocal / pose /
@@ -244,36 +243,6 @@ interface installed on the iframe window (`scripts/chat3d_bridge.gd`):
   WASD/arrows walk, right-drag orbits, the wheel zooms, left-click activates
   surfaces, sits on seats or sets a walk target.
 
-### Your body in VR
-
-In VR a player's character does what the player does.
-
-| What | Where it comes from | Without it |
-|---|---|---|
-| Head | the headset | |
-| Hands and fingers | WebXR hand tracking | a controller, else the body tracking's wrist |
-| Torso, elbows | WebXR body tracking | the head and hands |
-| Legs, feet | WebXR body tracking | the feet stay put and step when the player moves |
-| Mouth | the microphone (`openness`) | closed |
-| Eyelids | by themselves | |
-
-A headset may guess what it cannot see. A Quest 3 has no camera on the legs or
-the face: its feet follow where the player goes, but not a kick or a raised knee.
-
-* `scripts/xr_body.gd` reads the headset. Godot's web build passes on hands but
-  not bodies, so it adds a small script to the page that collects those joints
-  (tested by `games/_shared/test/vr-body-shim.test.mjs`).
-* `scripts/body_frame.gd` is one moment as 89 bytes, in units of the player's own
-  eye height, so that a tall player fits a small character. The host page carries
-  it unopened; its length is `BODY_FRAME_BYTES` in matrix-ui.
-* `scripts/body_rig.gd` moves the character. The player is made as tall as their
-  character, so its hands are where theirs are.
-* `scripts/self_view.gd` is the small mirror figure in front of the player. Nobody
-  else sees it.
-
-Body movements travel in matrix mode only. In session mode others still see where a
-VR player stands and faces.
-
 The Web preset ships **threads OFF** (no COOP/COEP requirement, so it embeds in the
 Matrix client without cross-origin isolation) and **extensions_support OFF** (no
 GDExtension). `export_presets.cfg` gives the full rationale.
@@ -290,7 +259,6 @@ GDExtension). `export_presets.cfg` gives the full rationale.
 | `scripts/avatar_manager.gd` | roster → rigs, pose smoothing, openness/blendshape/speaking drives |
 | `scripts/media_surfaces.gd` | surface registry, image texturing, ray hit-testing |
 | `scripts/local_controller.gd` | desktop controls + local pose authority |
-| `scripts/xr_body.gd`, `body_frame.gd`, `body_rig.gd`, `self_view.gd` | a VR player's own body |
 | `scripts/xr_boot.gd` | WebXR / OpenXR / fallback branching |
 | `tests/` | headless GDScript regression suites (`make test-godot`) |
 
