@@ -31,6 +31,11 @@ const STEP_TIME := 0.26
 ## The eyes over and ahead of the neck joint, in eye heights.
 const NECK := Vector3(0, -0.055, -0.055)
 const NECK_AT_REST := Vector3(0, 0.945, 0.01)
+## Where the hips are on a seat, whose cushion is 0.42 high and 0.36 wide each way:
+## on its front half, so that the legs hang down before it.
+const SEAT_HIPS := 0.5
+const SEAT_AHEAD := 0.2
+const SEAT_EASE := 3.0
 
 ## Shown to its own wearer, who looks out of its head.
 var first_person := false:
@@ -50,6 +55,9 @@ var _weight := 0.0
 var _wanted_head := true
 ## {body, rest: {node: Transform3D}, limbs: [{a, b, c, pole, upper, lower, end}, ...], eye}
 var _parts := {}
+## On a seat. Whatever the head and hands do, the legs then sit.
+var sitting := false
+var _sat := 0.0
 var _split: Array[Node3D] = []
 var _fingers: Array[MultiMeshInstance3D] = []
 var _feet: Array[Dictionary] = []
@@ -87,9 +95,14 @@ func eye_height() -> float:
 
 
 func _process(delta: float) -> void:
-	if _rig == null or _frame == null:
+	if _rig == null:
 		return
+	_sat = move_toward(_sat, 1.0 if sitting else 0.0, delta * SEAT_EASE)
 	_age += delta
+	if sitting and _age >= PATIENCE:
+		_rest_on_seat()
+	if _frame == null:
+		return
 	var here := _age < PATIENCE
 	_weight = 1.0 if here and exact else move_toward(_weight, 1.0 if here else 0.0, delta * EASE_IN)
 	if _weight <= 0.0:
@@ -100,6 +113,16 @@ func _process(delta: float) -> void:
 	_collect()
 	_blend(1.0 if exact else clampf(delta * FOLLOW, 0.0, 1.0))
 	_apply(smoothstep(0.0, 1.0, _weight), delta)
+
+
+## Nobody moves them: they sit still, and breathe and blink as ever.
+func _rest_on_seat() -> void:
+	var calm := BodyFrame.new()
+	calm.points[BodyFrame.HEAD] = Vector3(0, 1, -NECK.z + NECK_AT_REST.z)
+	if _shown == null:
+		_shown = calm
+	_frame = calm
+	_age = 0.0
 
 
 func _blend(t: float) -> void:
@@ -255,6 +278,12 @@ func _apply(w: float, delta: float) -> void:
 	var torso := Quaternion.IDENTITY.slerp(_shown.turns[BodyFrame.TURN_TORSO], w)
 	var head := Quaternion.IDENTITY.slerp(_shown.turns[BodyFrame.TURN_HEAD], w)
 	var moved := (_shown.points[BodyFrame.HEAD] + _shown.turns[BodyFrame.TURN_HEAD] * NECK - NECK_AT_REST) * tall * w
+	var seat := smoothstep(0.0, 1.0, _sat)
+	if seat > 0.0 and not (_parts.limbs[2] as Dictionary).is_empty():
+		# Whoever moves them may sit or stand; up and down it changes little here.
+		moved.y *= 1.0 - 0.7 * seat
+		moved.y -= maxf(0.0, (_rig.rig_ref("rig").transform * (_parts.limbs[2].a as Vector3)).y - SEAT_HIPS) * seat
+		moved.z += SEAT_AHEAD * seat
 	var neck_at: Vector3 = _parts.neck_at
 	var origin := neck_at + rig.basis.inverse() * moved - torso * neck_at
 	# Nobody sinks into the floor, however far down the wearer goes.
@@ -382,6 +411,15 @@ func _move_leg(side: int, w: float, tall: float, into: Transform3D, aim: Quatern
 		var foot := _walk(side, rest, delta)
 		ankle = foot.origin
 		turn = foot.basis.get_rotation_quaternion()
+	var seat := smoothstep(0.0, 1.0, _sat)
+	if seat > 0.0:
+		var hip := into.affine_inverse() * (limb.a as Vector3)
+		var upper := (limb.a as Vector3).distance_to(limb.b)
+		var lower := (limb.b as Vector3).distance_to(limb.c)
+		var hanging := Vector3(hip.x * 1.1, maxf(rest.y, hip.y - lower * 0.96), hip.z + upper * 0.96)
+		ankle = ankle.lerp(hanging, seat)
+		turn = turn.slerp(Quaternion.IDENTITY, seat)
+		pole = pole.lerp(Vector3(0, 0.7, 1), seat)
 	var goal := (limb.c as Vector3).lerp(into * ankle, w)
 	_bend(limb, goal, pole, Basis(Quaternion.IDENTITY.slerp(aim * turn, w)))
 

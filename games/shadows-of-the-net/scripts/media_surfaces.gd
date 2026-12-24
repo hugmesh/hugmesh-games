@@ -178,6 +178,32 @@ func activate(surface_id: String) -> void:
 		surface_activated.emit(surface_id)
 
 
+## The picture plane of a surface, or null.
+func screen(surface_id: String) -> MeshInstance3D:
+	return _mesh_for(surface_id)
+
+
+## Where a surface is in the camera's picture: x y of its top left, top right,
+## bottom right and bottom left corner, 0..1. Empty when any of it is behind the
+## camera, or its back is turned.
+func corners_seen(surface_id: String, camera: Camera3D) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var mesh := _mesh_for(surface_id)
+	if mesh == null:
+		return out
+	if (camera.global_position - mesh.global_position).dot(mesh.global_transform.basis.z) <= 0.0:
+		return out
+	var half := _half_extents(mesh)
+	var window := camera.get_viewport().get_visible_rect().size
+	for corner: Vector2 in [Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		var at := mesh.global_transform * Vector3(half.x * corner.x, half.y * corner.y, 0)
+		if camera.is_position_behind(at):
+			return PackedFloat32Array()
+		var spot := camera.unproject_position(at) / window
+		out.append_array([spot.x, spot.y])
+	return out
+
+
 ## Surface-id allow-list. Callers that accept a surface id off the wire (the
 ## session-mode SOTN_MEDIA action, the authoritative placement map) MUST filter
 ## through this — SURFACE_NODES is the only set of ids that map to real nodes.
