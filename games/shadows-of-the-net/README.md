@@ -232,6 +232,13 @@ interface installed on the iframe window (`scripts/chat3d_bridge.gd`):
   page (Matrix authenticated media). The wasm never sees credentials, matching the
   platform's iframe boundary.
 
+#### `view=portrait`
+
+`?mode=matrix&view=portrait&bg=rrggbb` shows one character from the front on a plain colour and no
+room: the page that embeds it films the canvas (Go live does, for a stream). Send `avatar` once after
+`ready`, then `openness`, `expression`, `blendshapes` and `cameraBody` as in a room; `setLocal` and
+`roster` are not needed.
+
 ## XR
 
 `scripts/xr_boot.gd` (autoload `XrBoot`):
