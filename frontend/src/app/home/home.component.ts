@@ -441,39 +441,6 @@ export class HomeComponent implements OnInit {
    *  multiplayer mode. */
   selectChapter(chapter: AvailableGame): void {
     if (!chapter.unlocked) return;
-    // A Three Wizards launch with no table session falls back to the BFF's legacy single-
-    // session path, which posts every move as character 1 and needs the global controller
-    // role, so on a mesh the character appears and never moves (every control answers 403).
-    // Give a solo launch its own private one-seat session for the chosen character first.
-    if (!this.activeSessionId && this.modalGame && this.isFederated(chapter)) {
-      this.startSoloSession(this.modalGame.slug, () => this.launchChapter(chapter));
-      return;
-    }
-    this.launchChapter(chapter);
-  }
-
-  /** Create a private one-seat session for the selected character, hold the seat, then run `next`.
-   *  When the session cannot be created the launch still proceeds, as it did before. */
-  private startSoloSession(gameSlug: string, next: () => void): void {
-    const name = `Solo ${this.selectedCharacter?.name ?? 'play'}`.slice(0, 60);
-    this.multiplayer.create({
-      gameSlug,
-      name,
-      maxPlayers: 1,
-      visibility: 'private',
-      characterId: this.characterId,
-      slotIndex: 0,
-    }).subscribe({
-      next: created => {
-        this.holdSeat(created.id);
-        this.activeSlotIndex = 0;
-        next();
-      },
-      error: () => next(),
-    });
-  }
-
-  private launchChapter(chapter: AvailableGame): void {
     // Capture the umbrella game's slug BEFORE tearing the modal down —
     // the legacy/maker branch below needs it for POST /api/games/{slug}/launch
     // and the uid-gated asset URL, and `modalGame` is nulled right here.

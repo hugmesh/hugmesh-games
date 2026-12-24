@@ -100,41 +100,6 @@ describe('HomeComponent helpers', () => {
    * two, and the slug must be captured from `modalGame` BEFORE the modal
    * is torn down (selectChapter nulls `modalGame` on entry).
    */
-  describe('selectChapter — solo Three Wizards launch', () => {
-    it('creates a private one-seat session for the character before launching', () => {
-      const httpMock = TestBed.inject(HttpTestingController);
-      component.characterId = 4;
-      component.modalGame = {
-        id: 1, name: 'Three Wizards', description: '', slug: 'three-wizards',
-        thumbnailUrl: null, sortOrder: 1, chapters: [],
-      };
-      component.selectChapter(level('cave', 'cave'));
-
-      const create = httpMock.expectOne(r => r.method === 'POST' && r.url.endsWith('/api/sessions'));
-      expect(create.request.body).toEqual(jasmine.objectContaining({
-        gameSlug: 'three-wizards', maxPlayers: 1, visibility: 'private', characterId: 4, slotIndex: 0,
-      }));
-      create.flush({ id: 'sess-1', name: 'Solo', gameSlug: 'three-wizards', maxPlayers: 1, activePlayers: 1, visibility: 'private' });
-
-      expect(component.activeSessionId).toBe('sess-1');
-      expect(component.activeSlotIndex).toBe(0);
-      httpMock.expectOne('/api/games/three-wizards/launch').flush({ uid: 'u1', expiresAt: '2099-01-01T00:00:00Z', gameSlug: 'three-wizards' });
-    });
-
-    it('still launches when the session cannot be created', () => {
-      const httpMock = TestBed.inject(HttpTestingController);
-      component.modalGame = {
-        id: 1, name: 'Three Wizards', description: '', slug: 'three-wizards',
-        thumbnailUrl: null, sortOrder: 1, chapters: [],
-      };
-      component.selectChapter(level('cave', 'cave'));
-      httpMock.expectOne(r => r.method === 'POST' && r.url.endsWith('/api/sessions'))
-        .flush('no', { status: 500, statusText: 'err' });
-      expect(component.activeSessionId).toBeNull();
-      httpMock.expectOne('/api/games/three-wizards/launch').flush({ uid: 'u2', expiresAt: '2099-01-01T00:00:00Z', gameSlug: 'three-wizards' });
-    });
-  });
-
   describe('selectChapter — legacy/maker launch path', () => {
     function makerGame(): GameWithChapters {
       return {
