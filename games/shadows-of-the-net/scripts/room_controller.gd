@@ -60,7 +60,6 @@ extends Node3D
 
 const BodyFrame := preload("res://scripts/body_frame.gd")
 const RoomAvatar := preload("res://scripts/room_avatar.gd")
-const Portrait := preload("res://scripts/portrait.gd")
 const SelfView := preload("res://scripts/self_view.gd")
 const ExitSign := preload("res://scripts/exit_sign.gd")
 const XrBody := preload("res://scripts/xr_body.gd")
@@ -121,8 +120,6 @@ var _xr_walk := XrWalk.new()
 var _strolled := 0.0
 var _camera_body := CameraBody.new()
 var _live := LivePicture.new()
-## Set when a page films one character (portrait.gd) and nobody is in the room.
-var _portrait: Portrait = null
 ## The surface the page lays a video over, and where it was last seen.
 var _watched := ""
 var _watched_at := PackedFloat32Array()
@@ -186,8 +183,6 @@ func _ready() -> void:
 		Mode.SESSION:
 			_setup_session()
 		Mode.MATRIX:
-			if _asked("view") == "portrait":
-				film_only(_asked("bg"))
 			_setup_matrix()
 		Mode.NATIVE:
 			_enter_as("local")
@@ -233,25 +228,7 @@ func _detect_mode() -> Mode:
 	return Mode.MATRIX if str(raw) == "matrix" else Mode.SESSION
 
 
-## A value from this page's address, or "".
-func _asked(what: String) -> String:
-	return str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % what))
-
-
-## Show one character from the front on a plain colour, in place of the room.
-func film_only(colour: String) -> void:
-	_portrait = Portrait.new()
-	add_child(_portrait)
-	_portrait.open(self, colour)
-
-
 func _process(delta: float) -> void:
-	if _portrait != null:
-		var filmed: BodyFrame = _camera_body.sample(delta)
-		if filmed != null:
-			filmed.flags &= ~BodyFrame.LEGS
-			_avatars.call("move_local", filmed)
-		return
 	if mode == Mode.SESSION:
 		_flush_world(delta)
 	# Keep the Enter-VR affordance honest: web + supported + not already in VR.
@@ -778,8 +755,6 @@ func _on_roster(list: Array) -> void:
 
 func _on_avatar(user_id: String, config: Variant, meta: Dictionary = {}) -> void:
 	_avatars.call("upsert", user_id, config, meta)
-	if _portrait != null:
-		_portrait.film(_avatars, user_id)
 
 
 ## The billboard sticker BYTES (§5 `sticker`). A pure forward: the ONE rule this
