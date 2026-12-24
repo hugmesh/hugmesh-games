@@ -63,6 +63,9 @@ const RoomAvatar := preload("res://scripts/room_avatar.gd")
 const SelfView := preload("res://scripts/self_view.gd")
 const ExitSign := preload("res://scripts/exit_sign.gd")
 const XrBody := preload("res://scripts/xr_body.gd")
+const XrWalk := preload("res://scripts/xr_walk.gd")
+const CameraBody := preload("res://scripts/camera_body.gd")
+const LivePicture := preload("res://scripts/live_picture.gd")
 
 enum Mode { SESSION, MATRIX, NATIVE }
 
@@ -112,6 +115,14 @@ var mode: Mode = Mode.SESSION
 var _xr_body := XrBody.new()
 var _self_view := SelfView.new()
 var _exit_sign := ExitSign.new()
+var _xr_walk := XrWalk.new()
+## How far the stick has taken the wearer since their mirror figure was put up.
+var _strolled := 0.0
+var _camera_body := CameraBody.new()
+var _live := LivePicture.new()
+## The surface the page lays a video over, and where it was last seen.
+var _watched := ""
+var _watched_at := PackedFloat32Array()
 ## The wearer's own character, or null outside VR.
 var _worn: RoomAvatar = null
 var _recenter := false
@@ -163,6 +174,8 @@ func _ready() -> void:
 	_xr_body.setup(_xr_rig)
 	add_child(_self_view)
 	add_child(_exit_sign)
+	LivePicture.install()
+	add_child(_live)
 	_exit_sign.chosen.connect(XrBoot.exit_vr)
 	XrBoot.pressed.connect(func(ray: Transform3D) -> void: _exit_sign.press(_in_room(ray)))
 
@@ -221,8 +234,52 @@ func _process(delta: float) -> void:
 	# Keep the Enter-VR affordance honest: web + supported + not already in VR.
 	_vr_button.visible = OS.has_feature("web") \
 			and XrBoot.web_xr_supported and not XrBoot.xr_active
-	if XrBoot.xr_active and _local_key != "":
+	if _local_key == "":
+		return
+	if XrBoot.xr_active:
 		_wear_headset(delta)
+	else:
+		_follow_camera(delta)
+		_tell_where_watched()
+
+
+## One frame at a computer whose camera sees the player: the character does what
+## they do, and walks and sits with the keys as before.
+func _follow_camera(delta: float) -> void:
+	var frame: BodyFrame = _camera_body.sample(delta)
+	if frame == null:
+		return
+	if _local.call("walking"):
+		frame.flags &= ~BodyFrame.LEGS
+	_avatars.call("move_local", frame)
+	_tell_body(frame, delta)
+
+
+func _tell_body(frame: BodyFrame, delta: float) -> void:
+	_body_wait -= delta
+	if _body_wait <= 0.0 and mode == Mode.MATRIX:
+		_body_wait = BODY_INTERVAL
+		_chat3d.call("emit_local_body", frame.encode())
+
+
+## The page lays a video over a screen, so it has to know where the screen is.
+func _tell_where_watched() -> void:
+	if _watched == "" or mode != Mode.MATRIX:
+		return
+	var now: PackedFloat32Array = _surfaces.call("corners_seen", _watched, _local.get_node("Camera3D"))
+	var still := now.size() == _watched_at.size()
+	for i in now.size():
+		still = still and absf(now[i] - _watched_at[i]) < 0.0003
+	if not still:
+		_watched_at = now
+		_chat3d.call("emit_surface_view", _watched, now)
+
+
+func _on_watch(surface_id: String, close_up: bool) -> void:
+	_watched = surface_id
+	# Never a size that corners have, so that the first look is always told.
+	_watched_at = PackedFloat32Array([-1.0])
+	_local.call("look_at_screen", _surfaces.call("screen", surface_id) if close_up and surface_id != "" else null)
 
 
 ## One frame in VR: the player's character does what the player does.
@@ -230,6 +287,8 @@ func _wear_headset(delta: float) -> void:
 	var frame: BodyFrame = _xr_body.sample(delta)
 	if frame == null:
 		return
+	_camera_body.lend_legs(frame, delta)
+	_walk_by_stick(delta)
 	# The wearer's size can change below; the camera follows only a frame later.
 	var head: Vector3 = _xr_rig.get_node("XRCamera").position / _xr_rig.world_scale
 	move_wearer(frame, _xr_body.standing, _xr_body.eye_height, delta)
@@ -238,6 +297,37 @@ func _wear_headset(delta: float) -> void:
 	for ray in XrBoot.hand_rays():
 		rays.append(_in_room(ray))
 	_exit_sign.hover(rays)
+
+
+func _walk_by_stick(delta: float) -> void:
+	var camera: Node3D = _xr_rig.get_node("XRCamera")
+	stroll(_stick("LeftHand"), _stick("RightHand"), atan2(-camera.global_basis.z.x, -camera.global_basis.z.z), delta)
+
+
+func _stick(hand: String) -> Vector2:
+	var controller: XRController3D = _xr_rig.get_node(hand)
+	var stick := controller.get_vector2("thumbstick")
+	return stick if stick != Vector2.ZERO else controller.get_vector2("primary")
+
+
+## The sticks take the whole of the headset's space along, wearer and all, so that
+## their own steps go on counting. `looking` is the way the wearer looks.
+func stroll(walk: Vector2, turn: Vector2, looking: float, delta: float) -> void:
+	var here := _xr_rig.transform * (Vector3(_xr_body.standing.x, 0, _xr_body.standing.y) * _xr_rig.world_scale)
+	here.y = 0.0
+	var by := _xr_walk.turn(turn)
+	if by != 0.0:
+		_xr_rig.transform = Transform3D(Basis(Vector3.UP, by), here - Basis(Vector3.UP, by) * here) * _xr_rig.transform
+		_strolled += 1.0
+	var step := _xr_walk.step(walk, looking, delta)
+	if step != Vector3.ZERO:
+		var way := XrWalk.keep_inside(here + step) - here
+		_xr_rig.position += way
+		_strolled += way.length()
+	elif _strolled > 0.6 and _worn != null:
+		# They have arrived: the figure of themselves comes after them.
+		_strolled = 0.0
+		_self_view.show_before(_worn, here, wrapf(_xr_rig.rotation.y + _xr_body.standing.z, -PI, PI))
 
 
 ## From the headset's own space, in metres, to the room's.
@@ -264,10 +354,7 @@ func move_wearer(frame: BodyFrame, standing: Vector3, eye_height: float, delta: 
 	var yaw := wrapf(_xr_rig.rotation.y + standing.z, -PI, PI)
 	_local.call("follow", at, yaw)
 	_avatars.call("wear_body", _local_key, frame, at, yaw)
-	_body_wait -= delta
-	if _body_wait <= 0.0 and mode == Mode.MATRIX:
-		_body_wait = BODY_INTERVAL
-		_chat3d.call("emit_local_body", frame.encode())
+	_tell_body(frame, delta)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # session mode
@@ -632,6 +719,10 @@ func _setup_matrix() -> void:
 	_chat3d.connect("stage_received", _on_stage)
 	_chat3d.connect("local_user_set", _on_set_local)
 	_chat3d.connect("enter_vr_requested", _on_enter_vr_requested)
+	_chat3d.connect("stand_requested", func() -> void: _local.call("stand_up"))
+	_chat3d.connect("camera_body_received", _camera_body.take)
+	_chat3d.connect("watch_requested", _on_watch)
+	_chat3d.connect("live_requested", _on_live)
 	# HANDSHAKE — not optional. Chat3dHostComponent queues EVERY outbound
 	# envelope (roster/avatar/pose/setLocal/placeMedia/…) until the game
 	# announces `ready`, and keeps the Enter-VR button inert until then. Without
@@ -677,10 +768,19 @@ func _on_sticker(user_id: String, bytes: PackedByteArray) -> void:
 func _on_pose(user_id: String, x: float, z: float, yaw: float, seat: int) -> void:
 	if user_id != _local_key:
 		_avatars.call("set_pose", user_id, x, z, yaw, seat)
+	elif not XrBoot.xr_active and is_finite(x) and is_finite(z) and is_finite(yaw):
+		# The page says so when this player walks on another device of theirs.
+		_local.call("mirror", x, z, yaw, seat)
+		_avatars.call("set_pose", user_id, x, z, yaw, seat)
 
 
 func _on_body(user_id: String, bytes: PackedByteArray) -> void:
-	_avatars.call("set_body", user_id, bytes)
+	if user_id != _local_key:
+		_avatars.call("set_body", user_id, bytes)
+		return
+	var frame: BodyFrame = BodyFrame.decode(bytes)
+	if frame != null and not XrBoot.xr_active:
+		_avatars.call("move_local", frame)
 
 
 func _on_openness(user_id: String, value: float) -> void:
@@ -719,6 +819,7 @@ func _on_place_media(surface_id: String, meta: Dictionary, image_bytes: PackedBy
 	if surface_id == CHAT_WALL:
 		_chat_wall.call("show_picture", image_bytes)
 		return
+	_live.stop(surface_id)
 	_surfaces.call("place", surface_id, meta, image_bytes)
 
 
@@ -726,7 +827,14 @@ func _on_clear_media(surface_id: String) -> void:
 	if surface_id == CHAT_WALL:
 		_chat_wall.call("clear")
 		return
+	_live.stop(surface_id)
 	_surfaces.call("clear", surface_id)
+
+
+func _on_live(surface_id: String) -> void:
+	var screen: MeshInstance3D = _surfaces.call("screen", surface_id)
+	if screen != null:
+		_live.start(surface_id, screen)
 
 
 func _on_stage(user_id: String, value: bool) -> void:
@@ -883,6 +991,7 @@ func _on_xr_state(active: bool) -> void:
 	if _local_key != "":
 		_worn = _avatars.call("wear", _local_key, active)
 	if active:
+		_local.call("stand")
 		_xr_body.start()
 		_recenter = true
 	else:

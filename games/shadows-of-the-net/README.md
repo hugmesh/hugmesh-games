@@ -120,7 +120,12 @@ interface installed on the iframe window (`scripts/chat3d_bridge.gd`):
   `body(userId, base64-uint8[89])`, `openness(userId,f)`, `blendshapes(userId, base64-uint8[52])`,
   `speaking(userId,bool)`, `expression(userId,label)`,
   `placeMedia(surfaceId, metaJson, pngBase64|null)`, `clearMedia(surfaceId)`,
-  `stage(userId,bool)`, `setLocal(userId)`, `enterVR()`.
+  `stage(userId,bool)`, `setLocal(userId)`, `enterVR()`, `stand()`,
+  `cameraBody(base64-float32[101])`, `watch(surfaceId, closeUp)`, `live(surfaceId)`.
+  Pictures for a `live` surface come as `{v:1, t:'frame', surfaceId, bitmap}` with a
+  transferred `ImageBitmap`; they go straight into the texture, past the queue.
+* Out, besides the calls below: `surfaceView(surfaceId, corners)`, where the watched
+  surface is in the picture (8 shares of its size, or none when out of sight).
 * **`avatar` carries five slots here, not DESIGN §5's two. The two signature
   tables are COMPATIBLE, not identical.**
   * `mode` is one of `forge` / `guest` / `billboard`.
@@ -242,7 +247,10 @@ interface installed on the iframe window (`scripts/chat3d_bridge.gd`):
   With no runtime it falls back silently to desktop (`xr/openxr/startup_alert=false`).
 * **Non-XR fallback** → third-person mouse/WASD (`scripts/local_controller.gd`):
   WASD/arrows walk, right-drag orbits, the wheel zooms, left-click activates
-  surfaces, sits on seats or sets a walk target.
+  surfaces, sits on seats or sets a walk target. A click on the floor or on the own
+  seat, Space, walking, or `Chat3D.stand()` gets up again.
+* **In VR** the left stick walks and the right one turns in steps of 30 degrees, on top
+  of walking for real; walking leaves a seat.
 
 ### Your body in VR
 
@@ -256,6 +264,10 @@ In VR a player's character does what the player does.
 | Legs, feet | WebXR body tracking | the feet stay put and step when the player moves |
 | Mouth | the microphone (`openness`) | closed |
 | Eyelids | by themselves | |
+
+Without a headset a webcam can do it (`scripts/camera_body.gd`): the host page sends
+joints, never pictures. In VR the same joints lend the legs that a headset cannot see,
+when the player has the room open on a computer as well.
 
 A headset may guess what it cannot see. A Quest 3 has no camera on the legs or
 the face: its feet follow where the player goes, but not a kick or a raised knee.

@@ -274,7 +274,15 @@ func wear_body(key: String, frame: BodyFrame, at: Vector3, yaw: float) -> void:
 	av["target_yaw"] = yaw
 	(av["root"] as Node3D).position = at
 	(av["root"] as Node3D).rotation.y = yaw
+	(av["rig"] as RoomAvatar).sit(false)
 	(av["rig"] as RoomAvatar).follow_body(frame)
+
+
+## The local player moves as the camera of this computer, or their own headset
+## next to it, sees them. Seat and stage hold them where they are.
+func move_local(frame: BodyFrame) -> void:
+	if _avatars.has(local_key):
+		(_avatars[local_key]["rig"] as RoomAvatar).follow_body(frame)
 
 
 ## Take `key`'s own view, or leave it. Returns the character, or null when they
@@ -469,6 +477,7 @@ func set_pose(key: String, x: float, z: float, yaw: float, seat: int) -> void:
 		return  # stage placement wins until revoked
 	av["seat"] = seat
 	var anchor := _seat_anchor(seat)
+	(av["rig"] as RoomAvatar).sit(anchor != null)
 	if anchor != null:
 		av["target_pos"] = anchor.position
 		# Seats have no baked rotation — face the room center.
@@ -543,6 +552,7 @@ func set_stage(key: String, value: bool) -> void:
 		return
 	var av: Dictionary = _avatars[key]
 	av["on_stage"] = value
+	(av["rig"] as RoomAvatar).sit(not value and _seat_anchor(int(av["seat"])) != null)
 	if value and stage_anchor != null:
 		av["target_pos"] = stage_anchor.position
 		av["target_yaw"] = atan2(-stage_anchor.position.x, -stage_anchor.position.z)

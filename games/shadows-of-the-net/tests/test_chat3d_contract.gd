@@ -29,7 +29,7 @@ func suite_name() -> String:
 
 ## See test_case.plan() — pinned so an aborted suite cannot report green.
 func plan() -> int:
-	return 75
+	return 83
 
 
 func run() -> void:
@@ -136,6 +136,10 @@ func _signature_table_matches_design_section_5() -> void:
 		"stage": ["userId", "value"],
 		"setLocal": ["userId"],
 		"enterVR": [],
+		"stand": [],
+		"cameraBody": ["b64"],
+		"watch": ["surfaceId", "closeUp"],
+		"live": ["surfaceId"],
 	}
 	eq(sig.size(), expected.size(), "SIGNATURES covers exactly the §5 call surface")
 	for name in expected:
