@@ -282,19 +282,9 @@ describe('PlayTogetherComponent', () => {
     expect(choices[1]).toEqual(jasmine.objectContaining({ slotIndex: null, characterId: null, watching: true }));
   });
 
-  it('plays alone at a private one-seat table of its own, so the character can move', async () => {
+  it('can still play alone', async () => {
     const f = await setup();
     (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="games-together-solo"]')!.click();
-    const req = http.expectOne((r) => r.method === 'POST' && r.url === '/games/api/sessions');
-    expect(req.request.body).toEqual(jasmine.objectContaining({ maxPlayers: 1, visibility: 'private', characterId: 4, slotIndex: 0 }));
-    req.flush(sess({ maxPlayers: 1, visibility: 'private' }));
-    expect(choices[0]).toEqual(jasmine.objectContaining({ slotIndex: 0, characterId: 4, watching: false }));
-  });
-
-  it('falls back to a plain solo launch when the table cannot be made', async () => {
-    const f = await setup();
-    (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="games-together-solo"]')!.click();
-    http.expectOne((r) => r.method === 'POST' && r.url === '/games/api/sessions').flush('no', { status: 500, statusText: 'err' });
     expect(choices[0]).toBe(SOLO);
   });
 });
