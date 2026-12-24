@@ -69,7 +69,7 @@ bottom_radius = 1.7
 height = 0.35
 
 [sub_resource type="QuadMesh" id="mesh_screen"]
-size = Vector2(4.8, 2.7)
+size = Vector2(3.2, 1.8)
 
 [sub_resource type="QuadMesh" id="mesh_plate"]
 size = Vector2(0.9, 0.6)

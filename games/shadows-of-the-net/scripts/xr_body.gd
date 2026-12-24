@@ -45,9 +45,6 @@ var _origin: XROrigin3D = null
 var _controllers: Array[XRController3D] = []
 var _shim: JavaScriptObject = null
 var _yaw := 0.0
-## Seen by a camera that stands still: turn the shoulders within the frame rather
-## than the frame with them.
-var faces_front := false
 var _started := false
 
 
@@ -160,7 +157,7 @@ func build(delta: float, head: Transform3D, hands: Array[PackedVector3Array],
 		var turn := angle_difference(_yaw, head_yaw)
 		_yaw = head_yaw - clampf(turn, -0.7, 0.7) * exp(-delta * 1.5) if _started else head_yaw
 		spine = Basis(Vector3.UP, _yaw)
-	_yaw = 0.0 if faces_front else wrapf(_yaw, -PI, PI)
+	_yaw = wrapf(_yaw, -PI, PI)
 	_started = true
 	standing = Vector3(hips.x, hips.z, _yaw)
 

@@ -22,12 +22,6 @@ extends Node
 #   Chat3D.stage(userId, bool)              stage grant / revoke
 #   Chat3D.setLocal(userId)                 which participant is ME
 #   Chat3D.enterVR()                        request immersive-vr
-#   Chat3D.live(surfaceId)                  moving pictures follow for this surface,
-#                                           as {v:1, t:'frame', surfaceId, bitmap}
-#   Chat3D.stand()                          get up from the seat
-#   Chat3D.cameraBody(b64)                  my own joints as my camera sees them
-#   Chat3D.watch(surfaceId, closeUp)        tell me where this surface is on the
-#                                           screen ("" = stop); surfaceView below
 # OUT — the game emits (onEmit callback + postMessage to the allowed origin):
 #   ready()  — the HANDSHAKE. The matrix-ui host queues every outbound envelope
 #              until it arrives (Chat3dHostComponent.send → outQueue) and keeps
@@ -36,9 +30,6 @@ extends Node
 #              via announce_ready(), and re-announced until the host answers so
 #              a listener that attaches late still gets it.
 #   localPose(x, z, yaw, seat) ~10Hz | mediaActivate(surfaceId) | vrState(active)
-#   surfaceView(surfaceId, corners)  while watched, whenever it moves: x y of its
-#             top left, top right, bottom right and bottom left corner, 0..1 of the
-#             picture; [] while it is out of sight.
 #
 # ENVELOPE (postMessage, both directions): {v:1, t:<function-name>, args:[…]}
 # — t is the Chat3D function name, args is the argument list in signature
@@ -100,14 +91,6 @@ signal clear_media_received(surface_id: String)
 signal stage_received(user_id: String, value: bool)
 signal local_user_set(user_id: String)
 signal enter_vr_requested()
-signal stand_requested()
-## This player as the camera of their computer sees them (camera_body.gd).
-signal camera_body_received(bytes: PackedByteArray)
-## This surface shows moving pictures from now on, until placeMedia or clearMedia.
-signal live_requested(surface_id: String)
-## The page wants to lay something over this surface ("" = over none), and to look
-## at it from close up or not.
-signal watch_requested(surface_id: String, close_up: bool)
 
 ## surfaceId grammar (same regex the scene event clamps to server-side).
 ## `chat` is the monitor with the chat of the room; the host page alone fills it.
@@ -163,10 +146,6 @@ const SIGNATURES := {
 	"stage": ["userId", "value"],
 	"setLocal": ["userId"],
 	"enterVR": [],
-	"stand": [],
-	"cameraBody": ["b64"],
-	"watch": ["surfaceId", "closeUp"],
-	"live": ["surfaceId"],
 }
 
 ## Accepted ALTERNATE field names per signature slot, for hosts that build the
@@ -220,8 +199,6 @@ const MAX_MEDIA_B64_CHARS := 5592408
 ## handshake. ~1 s apart, then give up (the host is simply not there).
 ## body_frame.gd's 89 bytes.
 const BODY_B64_CHARS := 120
-## camera_body.gd's 101 float32.
-const CAMERA_B64_CHARS := 540
 const READY_RETRY_INTERVAL := 1.0
 const READY_MAX_RETRIES := 15
 
@@ -363,13 +340,6 @@ func _install_js() -> void:
 		if (e.source !== window.parent) return;
 		var d = e && e.data;
 		if (!d || typeof d !== 'object' || d.v !== 1 || typeof d.t !== 'string') return;
-		// One moving picture. It goes straight to the screen (live_picture.gd).
-		if (d.t === 'frame') {
-			if (typeof ImageBitmap !== 'function' || !(d.bitmap instanceof ImageBitmap)) return;
-			if (window.SotnLive && typeof d.surfaceId === 'string') window.SotnLive.offer(d.surfaceId, d.bitmap);
-			else d.bitmap.close();
-			return;
-		}
 		var sig = SIG[d.t];
 		if (!sig) return;
 		// An `args` array wins slot-for-slot, but a SHORT one is backfilled from
@@ -523,20 +493,6 @@ func _dispatch(t: String, args: Array) -> void:
 			local_user_set.emit(_arg_str(args, 0))
 		"enterVR":
 			enter_vr_requested.emit()
-		"stand":
-			stand_requested.emit()
-		"cameraBody":
-			var numbers := _arg_str(args, 0)
-			if numbers.length() <= CAMERA_B64_CHARS:
-				camera_body_received.emit(Marshalls.base64_to_raw(numbers))
-		"live":
-			var lively := _arg_str(args, 0)
-			if _surface_re.search(lively) != null:
-				live_requested.emit(lively)
-		"watch":
-			var watched := _arg_str(args, 0)
-			if watched == "" or _surface_re.search(watched) != null:
-				watch_requested.emit(watched, _arg_b(args, 1))
 
 
 # ── outbound emits ───────────────────────────────────────────────────────────
@@ -568,10 +524,6 @@ func emit_local_body(bytes: PackedByteArray) -> void:
 
 func emit_media_activate(surface_id: String) -> void:
 	_emit("mediaActivate", [surface_id], {"surfaceId": surface_id})
-
-
-func emit_surface_view(surface_id: String, corners: PackedFloat32Array) -> void:
-	_emit("surfaceView", [surface_id, Array(corners)], {"surfaceId": surface_id, "corners": Array(corners)})
 
 
 func emit_vr_state(active: bool) -> void:

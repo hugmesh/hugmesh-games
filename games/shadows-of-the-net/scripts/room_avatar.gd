@@ -107,12 +107,6 @@ func follow_body(frame: BodyFrame) -> void:
 		body.follow(frame)
 
 
-## On a seat, or up again.
-func sit(on_seat: bool) -> void:
-	if body != null:
-		body.sitting = on_seat
-
-
 func leave_body() -> void:
 	body_frame = null
 	if body != null:
