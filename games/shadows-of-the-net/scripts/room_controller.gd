@@ -120,7 +120,6 @@ var _exit_sign := ExitSign.new()
 var _xr_walk := XrWalk.new()
 ## Standing or seated, and the recentre button; the choice is kept between visits.
 var _comfort := XrComfort.new()
-var _held_buttons := {}
 ## How far the stick has taken the wearer since their mirror figure was put up.
 var _strolled := 0.0
 var _camera_body := CameraBody.new()
@@ -180,10 +179,6 @@ func _ready() -> void:
 	add_child(_xr_body)
 	_xr_body.setup(_xr_rig)
 	_comfort.load_choice()
-	for hand in ["LeftHand", "RightHand"]:
-		var pad: XRController3D = _xr_rig.get_node(hand)
-		pad.button_pressed.connect(func(button: String) -> void: _held_buttons["%s:%s" % [hand, button]] = true)
-		pad.button_released.connect(func(button: String) -> void: _held_buttons["%s:%s" % [hand, button]] = false)
 	add_child(_self_view)
 	add_child(_exit_sign)
 	LivePicture.install()
@@ -334,21 +329,17 @@ func _wear_headset(delta: float) -> void:
 
 
 ## Hold B or Y to be put back at your place, facing the table; click the left stick to sit or stand.
-## Buttons come as signals: the Quest browser names them by_button and thumbstick_click.
 func _comfort_buttons(delta: float) -> void:
-	var flip: bool = _held_buttons.get("LeftHand:thumbstick_click", false)
-	var hold: bool = _held_buttons.get("LeftHand:by_button", false) or _held_buttons.get("RightHand:by_button", false)
+	var left: XRController3D = _xr_rig.get_node("LeftHand")
+	var right: XRController3D = _xr_rig.get_node("RightHand")
+	var hold := left.is_button_pressed("by_button") or right.is_button_pressed("by_button")
+	var flip := left.is_button_pressed("primary_click")
 	match _comfort.update(delta, hold, flip):
 		"flip":
 			_comfort.save_choice()
 			_recenter = true
-			print("[sotn] VR comfort: %s" % ("seated" if _comfort.seated else "standing"))
 		"recenter":
 			_recenter = true
-			print("[sotn] VR comfort: recentred")
-	if _comfort.turn_click(_held_buttons.get("RightHand:thumbstick_click", false)):
-		_comfort.save_choice()
-		print("[sotn] VR comfort: turning %s" % ("smoothly" if _comfort.smooth_turning else "in jumps"))
 
 
 func _walk_by_stick(delta: float) -> void:
@@ -367,18 +358,16 @@ func _stick(hand: String) -> Vector2:
 func stroll(walk: Vector2, turn: Vector2, looking: float, delta: float) -> void:
 	var here := _xr_rig.transform * (Vector3(_xr_body.standing.x, 0, _xr_body.standing.y) * _xr_rig.world_scale)
 	here.y = 0.0
-	var by := _xr_walk.smooth_turn(turn, delta) if _comfort.smooth_turning else _xr_walk.turn(turn)
+	var by := _xr_walk.turn(turn)
 	if by != 0.0:
 		_xr_rig.transform = Transform3D(Basis(Vector3.UP, by), here - Basis(Vector3.UP, by) * here) * _xr_rig.transform
-		# A jump counts as a step; a smooth turn counts by how far it went.
-		_strolled += 1.0 if not _comfort.smooth_turning else absf(by) * 2.0
+		_strolled += 1.0
 	var step := _xr_walk.step(walk, looking, delta)
 	if step != Vector3.ZERO:
 		var way := XrWalk.keep_inside(here + step) - here
 		_xr_rig.position += way
 		_strolled += way.length()
-	elif _strolled > 0.6 and _worn != null and by == 0.0:
-		# (Not while still turning: putting the figure up every few frames made the turn stutter.)
+	elif _strolled > 0.6 and _worn != null:
 		# They have arrived: the figure of themselves comes after them.
 		_strolled = 0.0
 		_self_view.show_before(_worn, here, wrapf(_xr_rig.rotation.y + _xr_body.standing.z, -PI, PI))

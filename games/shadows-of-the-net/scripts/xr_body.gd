@@ -208,10 +208,10 @@ func _arm(frame: RefCounted, side: int, hand: PackedVector3Array, grip: Transfor
 		for finger in 5:
 			frame.curls[side * 5 + finger] = _bend(hand, finger)
 	elif grip != Transform3D():
-		# A grip is the hand laid flat, palm down: -Z along the fingers and x across it.
-		# The thumb is on the inside, which is x for the left hand and -x for the right.
-		var along := grip.basis.z * -1.0
-		var thumb := grip.basis.x * (1.0 if side == 0 else -1.0)
+		# A grip points along the handle: its -Z leaves the fist on the thumb side
+		# and its x crosses the palm.
+		var along := grip.basis.y * -1.0
+		var thumb := grip.basis.z * -1.0
 		frame.flags |= flag
 		put.call(BodyFrame.WRIST_L + side, grip.origin - along * 0.07)
 		turn_to.call(BodyFrame.TURN_HAND_L + side, _basis(along, thumb))
