@@ -10,6 +10,8 @@ const TURN := deg_to_rad(30.0)
 ## The stick has to come back this far before it turns them again.
 const TURN_ON := 0.7
 const TURN_OFF := 0.4
+## Smooth turning, radians a second at full push.
+const SMOOTH_SPEED := deg_to_rad(100.0)
 const ROOM_RADIUS := 8.6
 const TABLE_RADIUS := 2.6
 
@@ -36,6 +38,14 @@ func turn(stick: Vector2) -> float:
 		_turned = true
 		return -signf(stick.x) * TURN
 	return 0.0
+
+
+## Turning smoothly: how far to turn this frame, the further the stick the faster.
+func smooth_turn(stick: Vector2, delta: float) -> float:
+	var push := clampf((absf(stick.x) - DEAD) / (1.0 - DEAD), 0.0, 1.0)
+	if push <= 0.0 or not is_finite(stick.x):
+		return 0.0
+	return -signf(stick.x) * push * SMOOTH_SPEED * delta
 
 
 ## The nearest spot to `to` that is inside the room and not in the table.
