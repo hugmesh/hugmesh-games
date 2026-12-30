@@ -65,7 +65,6 @@ const SelfView := preload("res://scripts/self_view.gd")
 const ExitSign := preload("res://scripts/exit_sign.gd")
 const XrBody := preload("res://scripts/xr_body.gd")
 const XrWalk := preload("res://scripts/xr_walk.gd")
-const XrComfort := preload("res://scripts/xr_comfort.gd")
 const CameraBody := preload("res://scripts/camera_body.gd")
 const LivePicture := preload("res://scripts/live_picture.gd")
 
@@ -118,8 +117,6 @@ var _xr_body := XrBody.new()
 var _self_view := SelfView.new()
 var _exit_sign := ExitSign.new()
 var _xr_walk := XrWalk.new()
-## Standing or seated, and the recentre button; the choice is kept between visits.
-var _comfort := XrComfort.new()
 ## How far the stick has taken the wearer since their mirror figure was put up.
 var _strolled := 0.0
 var _camera_body := CameraBody.new()
@@ -178,7 +175,6 @@ func _ready() -> void:
 	_xr_body.name = "XrBody"
 	add_child(_xr_body)
 	_xr_body.setup(_xr_rig)
-	_comfort.load_choice()
 	add_child(_self_view)
 	add_child(_exit_sign)
 	LivePicture.install()
@@ -315,9 +311,7 @@ func _wear_headset(delta: float) -> void:
 	if frame == null:
 		return
 	_camera_body.lend_legs(frame, delta)
-	_comfort_buttons(delta)
-	if not _comfort.seated:
-		_walk_by_stick(delta)
+	_walk_by_stick(delta)
 	# The wearer's size can change below; the camera follows only a frame later.
 	var head: Vector3 = _xr_rig.get_node("XRCamera").position / _xr_rig.world_scale
 	move_wearer(frame, _xr_body.standing, _xr_body.eye_height, delta)
@@ -326,20 +320,6 @@ func _wear_headset(delta: float) -> void:
 	for ray in XrBoot.hand_rays():
 		rays.append(_in_room(ray))
 	_exit_sign.hover(rays)
-
-
-## Hold B or Y to be put back at your place, facing the table; click the left stick to sit or stand.
-func _comfort_buttons(delta: float) -> void:
-	var left: XRController3D = _xr_rig.get_node("LeftHand")
-	var right: XRController3D = _xr_rig.get_node("RightHand")
-	var hold := left.is_button_pressed("by_button") or right.is_button_pressed("by_button")
-	var flip := left.is_button_pressed("primary_click")
-	match _comfort.update(delta, hold, flip):
-		"flip":
-			_comfort.save_choice()
-			_recenter = true
-		"recenter":
-			_recenter = true
 
 
 func _walk_by_stick(delta: float) -> void:
@@ -381,8 +361,7 @@ func _in_room(at: Transform3D) -> Transform3D:
 ## `standing` is where the wearer is in the headset's own space (x, z, yaw).
 func move_wearer(frame: BodyFrame, standing: Vector3, eye_height: float, delta: float) -> void:
 	# The wearer is as tall as their character, so its hands are where theirs are.
-	# Seated, the wearer is as tall as they are: the headset's own height is the seat's.
-	var scale := _worn.body.eye_height() / eye_height if _worn != null and not _comfort.seated else 1.0
+	var scale := _worn.body.eye_height() / eye_height if _worn != null else 1.0
 	_xr_rig.world_scale = scale
 	if _recenter:
 		# Whatever way they faced when VR began, they start at their place, looking
@@ -392,7 +371,6 @@ func move_wearer(frame: BodyFrame, standing: Vector3, eye_height: float, delta: 
 		_xr_rig.rotation.y = anchor.z - standing.z
 		_xr_rig.position = Vector3(anchor.x, 0, anchor.y) \
 				- _xr_rig.basis * Vector3(standing.x, 0, standing.y) * scale
-		_xr_rig.position.y = _comfort.rig_height(_xr_rig.get_node("XRCamera").position.y)
 		if _worn != null:
 			_self_view.show_before(_worn, Vector3(anchor.x, 0, anchor.y), anchor.z)
 	var at := _xr_rig.transform * (Vector3(standing.x, 0, standing.y) * scale)

@@ -309,7 +309,6 @@ GDExtension). `export_presets.cfg` gives the full rationale.
 | `scripts/avatar_manager.gd` | roster → rigs, pose smoothing, openness/blendshape/speaking drives |
 | `scripts/media_surfaces.gd` | surface registry, image texturing, ray hit-testing |
 | `scripts/local_controller.gd` | desktop controls + local pose authority |
-| `scripts/xr_comfort.gd` | sit or stand (click the left stick; kept between visits) and recentre (hold B or Y for under a second); seated means no walking and the headset's height is the seat's |
 | `scripts/xr_body.gd`, `body_frame.gd`, `body_rig.gd`, `self_view.gd` | a VR player's own body |
 | `scripts/xr_boot.gd` | WebXR / OpenXR / fallback branching |
 | `tests/` | headless GDScript regression suites (`make test-godot`) |
