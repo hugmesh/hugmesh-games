@@ -20,6 +20,7 @@ To moderate a game outside your scope, ask a games admin for a scope row (`POST 
 |---|---|
 | **Games you can moderate** | Your active `mod_game_scopes` rows, from `GET /api/mod/scopes`. |
 | **Open sessions** | One row per open session: name, game, creator, players, members. Each member has a *Kick* button; each row has *Stop session*. |
+| **People waiting to be let in** | People who asked for an account, with their message. *Let in* or *Refuse*; no per-game scope needed. Shown only where the portal takes requests ([decision 030](../decisions/030-letting-players-in.md)). |
 
 The console has no player-view stream and no session-log tab. The per-player view stream is admin-only (`/admin/sessions`). To look up a player's history, call `GET /api/session-logs/scoped/{casdoorId}` (see below).
 
@@ -27,6 +28,7 @@ The admin dashboard at `/admin` is for games admins (`ROLE_GAMES_ADMIN`) only. Y
 
 ## What you can do
 
+- **Let people in, or refuse them.** `POST /api/mod/join-requests/{id}/let-in` and `.../refuse`. Letting in unblocks the account; refusing deletes it. *409* means somebody has already decided.
 - **Kick a player from a session you moderate.** `POST /api/mod/sessions/{id}/kick` with `{targetCasdoorId, reason}`. The BFF checks that the session's `game_slug` is in your `mod_game_scopes`, stamps `left_at` on the member row, closes the session if no one is left, and writes an `admin_actions` row. The kicked player's tab gets no event, so their game window stays open; it is the admin-level kick that closes it (see [kick-or-ban](../howto/kick-or-ban.md)).
 - **Stop a session.** `POST /api/mod/sessions/{id}/stop` with an optional `{reason}`. Same scope check; audited in `admin_actions`. (`DELETE /api/sessions/{id}` is for the session creator only.)
 - **Inspect session logs.** `GET /api/session-logs/scoped/{casdoorId}` returns participation history for the games in your scope. The unscoped admin variant (`/api/session-logs/admin/{casdoorId}`) returns 403.

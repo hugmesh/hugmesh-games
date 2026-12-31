@@ -73,6 +73,10 @@ Every upload supersedes the previous one and keeps the prior bundle on disk. `GE
 
 Per-game visibility lives in the `game_access` table. It has three additive scopes: `all`, `role` (the Casdoor role name, e.g. `play-three-wizards`) and `user` (a specific Casdoor ID). Add rows in the admin UI (*Per-game access* on `/admin/games`) or with `POST /api/admin/games/{slug}/access`. Re-adding an existing `role` or `user` row is a no-op (the `uq_game_access_triple` constraint). An `all` row stores a NULL value, which the constraint does not dedupe, so re-adding `all` inserts a second, equivalent row.
 
+## Letting players in
+
+With `APP_JOIN_REQUESTS_ENABLED=true`, people ask for an account at `/registration`. The compose stack turns it on. The account exists but cannot sign in until a mod or an admin presses *Let in* under **People waiting to be let in** on `/mod` (linked from `/admin`). *Refuse* deletes the waiting account and frees the username. To shut out somebody who was let in, ban them (next section). Turn this on only where the BFF points at the games Casdoor. See [decision 030](../decisions/030-letting-players-in.md).
+
 ## Kicking and banning players
 
 Kick, ban and unban are games-admin-only API calls: `POST /api/admin/actions/kick/{casdoorId}`, `.../ban/{casdoorId}` and `.../unban/{casdoorId}`. `{casdoorId}` must be the player's JWT `sub`, which the dashboard shows in the *Casdoor ID* column of *Per-user usage*. The optional body is `{message, expiresAt}`; `expiresAt` makes a ban temporary. Each call writes `admin_actions` and broadcasts on the per-user SSE channel (`/api/me/admin-actions/stream`) that the player's host shell subscribes to. Kick and ban also drop the player's server-side session. For a kick or a ban, every tab of the player removes its game iframes (the event is relayed between tabs over `BroadcastChannel`) and goes to `/banned`; after a ban, the auth guard keeps the player there until an unban. To end one launch, call `DELETE /api/games/admin/launches/{uid}`.

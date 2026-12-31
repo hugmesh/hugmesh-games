@@ -1,6 +1,6 @@
 import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
 interface TokenResponse {
@@ -35,7 +35,7 @@ const STORAGE_KEY = 'tw_auth';
 @Component({
   selector: 'app-login-remote',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   template: `
     <div class="login-page">
       <div class="login-card">
@@ -94,6 +94,8 @@ const STORAGE_KEY = 'tw_auth';
             }
           </button>
         </form>
+
+        <p class="login-join"><a routerLink="/registration">No account yet? Ask to join</a></p>
 
         <p class="login-note">
           A JRPG game portal. Up to 3 players, one controller.
@@ -154,6 +156,8 @@ const STORAGE_KEY = 'tw_auth';
                                       transform: translateY(-1px); }
     .login-btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-icon { font-size: 1.1rem; }
+    .login-join { margin: 20px 0 0; font-size: 0.9rem; }
+    .login-join a { color: #b388ff; }
     .login-note { color: #a8acc4; font-size: 0.75rem; margin: 20px 0 0; opacity: 0.7; line-height: 1.6; }
     .login-source { display: block; margin-top: 6px; font-size: 0.7rem; opacity: 0.85; }
     .login-source code { background: rgba(255,255,255,0.05); padding: 1px 5px; border-radius: 3px; }
@@ -177,7 +181,10 @@ export class LoginRemoteComponent {
     this.errorMsg.set('');
 
     const { username, password } = this.form.getRawValue();
-    this.http.post<TokenResponse>('/api/auth/token', { username, password }).subscribe({
+    this.http.post<TokenResponse>('/api/auth/token', { username, password }, {
+      // The form shows its own message; the host's general error pop-up would contradict it.
+      headers: { 'X-Notify': 'silent' },
+    }).subscribe({
       next: resp => {
         // Mirror AuthService.StoredAuth exactly — same key, same fields,
         // so the host's interceptor + guard see this token without a
@@ -192,7 +199,10 @@ export class LoginRemoteComponent {
         this.router.navigate(['/']);
       },
       error: err => {
-        this.errorMsg.set(err.error?.msg ?? err.error?.message ?? 'Invalid credentials');
+        // 403 is Casdoor's "forbidden to sign in": not let in yet, or blocked since (decision 030).
+        this.errorMsg.set(err.status === 403
+          ? 'This account cannot sign in yet. A moderator has to let it in.'
+          : err.error?.msg ?? err.error?.message ?? 'Invalid credentials');
         this.loading.set(false);
       },
     });

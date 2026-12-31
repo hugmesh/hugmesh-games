@@ -64,6 +64,7 @@ interface PlayerSession {
             Server management — federated remote · <code>admin</code>
           </span>
         </div>
+        <a class="btn" routerLink="/mod">People waiting to be let in</a>
         <button class="btn" (click)="refresh()">&#8635; Refresh</button>
       </header>
 

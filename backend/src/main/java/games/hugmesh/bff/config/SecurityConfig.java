@@ -171,6 +171,7 @@ public class SecurityConfig {
      * - /api/time/**         game clock (spectators see the in-game time)
      * - /api/telemetry/**    KPI ingest from iframes — explicitly allows anonymous
      * - /api/security/**     CSP violation reports + appeal-contact for banned users
+     * - /api/join-requests/** asking for a games account; the queue itself is under /api/mod
      */
     private static final String[] PUBLIC_PATHS = {
             "/api/game/**",
@@ -182,6 +183,7 @@ public class SecurityConfig {
             "/api/time/**",
             "/api/telemetry/**",
             "/api/security/**",
+            "/api/join-requests", "/api/join-requests/status",
     };
 
     /**
