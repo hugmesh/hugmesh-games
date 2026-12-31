@@ -2,12 +2,7 @@
   <header class="hg-head">
     <h1 id="games-catalog-title">Games</h1>
     <span class="hg-muted">Games published on this mesh that your account can play.</span>
-    <nav class="head-links" aria-label="Games pages">
-      @if (canPublish) {
-        <a [routerLink]="['publish']" [relativeTo]="mount" data-testid="games-publish-link">Make games</a>
-      }
-      <a [routerLink]="['friends']" [relativeTo]="mount" data-testid="games-friends-link">Friends</a>
-    </nav>
+    <a class="friends-link" [routerLink]="['friends']" [relativeTo]="mount" data-testid="games-friends-link">Friends</a>
   </header>
 
   @switch (state()) {

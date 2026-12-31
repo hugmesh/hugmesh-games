@@ -18,7 +18,7 @@ import {
   mountRoute,
 } from './games.constants';
 import { GamesForbiddenComponent, GamesUnreachableComponent } from './status-panels.component';
-import { canPublishGames, isGamesAdminSession, sessionRoles } from './session-roles';
+import { isGamesAdminSession, sessionRoles } from './session-roles';
 import { InviteListComponent } from './play-together.component';
 
 /** How a catalog row can be played on THIS deployment. */
@@ -42,16 +42,13 @@ export const BADGE_UNAVAILABLE = 'Not available on this deployment';
 /**
  * Decide the card's badge from the catalog row + the federation manifest. A
  * game is playable only when a `wasm-game` manifest row exists for its slug
- * (that is what the wasm-fragment tier actually serves) or when someone uploaded
- * it (the games BFF serves those files itself); the Godot federated
+ * (that is what the wasm-fragment tier actually serves); the Godot federated
  * remotes (rpg-maker / vn-maker) have no such row on the mesh (Three Wizards is the exception: BUNDLE_DIR names its bundle)
  * and are shown disabled rather than hidden, so a member is told, not left
  * guessing.
  */
 export function availabilityOf(game: Game, wasmGames: ReadonlySet<string>): Availability {
-  if (!wasmGames.has(game.slug) && !(game.slug in BUNDLE_DIR)) {
-    return game.currentVersionDir ? 'here' : 'unavailable';
-  }
+  if (!wasmGames.has(game.slug) && !(game.slug in BUNDLE_DIR)) return 'unavailable';
   if (NEW_TAB_SLUGS.includes(game.slug)) return 'new-tab';
   if (WEB_NATIVE_SLUGS.includes(game.slug)) return 'here';
   // A bundle the manifest lists but neither constant names: play it in-shell
@@ -68,9 +65,7 @@ export function toCard(
   const availability = availabilityOf(game, wasmGames);
   const badge =
     availability === 'here' ? BADGE_HERE : availability === 'new-tab' ? BADGE_NEW_TAB : BADGE_UNAVAILABLE;
-  // An uploaded game ships no icon at a known address: letter tile.
-  const served = wasmGames.has(game.slug) || game.slug in BUNDLE_DIR;
-  const icons = !served ? [] : bundleIconUrls(game.slug, remote);
+  const icons = availability === 'unavailable' ? [] : bundleIconUrls(game.slug, remote);
   const candidates = [...(game.thumbnailUrl ? [game.thumbnailUrl] : []), ...icons];
   return {
     game,
@@ -104,7 +99,6 @@ export class GamesCatalogComponent implements OnInit {
   /** Relative-link anchor: the mount route (parent of this '' route). */
   readonly mount = mountRoute(this.route);
   readonly newTabReason = NEW_TAB_REASON;
-  readonly canPublish = canPublishGames(sessionRoles());
   readonly skeleton = [0, 1, 2, 3, 4, 5];
 
   readonly state = signal<CatalogState>('loading');

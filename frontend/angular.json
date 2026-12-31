@@ -315,7 +315,7 @@
 						"assets": [
 							{
 								"glob": "es-module-shims.js",
-								"input": "node_modules/es-module-shims/dist",
+								"input": "src/assets",
 								"output": "assets"
 							}
 						],
@@ -383,7 +383,7 @@
 						"assets": [
 							{
 								"glob": "es-module-shims.js",
-								"input": "node_modules/es-module-shims/dist",
+								"input": "src/assets",
 								"output": "assets"
 							}
 						],

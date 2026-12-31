@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { Observable, Subject, of, timer } from 'rxjs';
-import { catchError, exhaustMap, takeUntil } from 'rxjs/operators';
+import { catchError, switchMap, takeUntil } from 'rxjs/operators';
 import { VnPlayerComponent } from './vn-player.component';
 
 interface VnProject    { id: string; slug: string; displayName: string; description?: string; }
@@ -91,7 +91,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
             <h3>Cast</h3>
             <ul class="row-list">
               @for (c of characters; track c.id) {
-                <li><span class="cast-swatch" [style.background]="c.color" aria-hidden="true"></span>{{ c.displayName }} <small>({{ c.slug }})</small></li>
+                <li><span [style.color]="c.color">{{ c.displayName }}</span> <small>({{ c.slug }})</small></li>
               }
             </ul>
             <fieldset>
@@ -110,7 +110,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
               }
               <label>Portrait
                 <select name="newCharPortrait" [(ngModel)]="newChar.defaultPortraitAssetId">
-                  <option [ngValue]="undefined">— none —</option>
+                  <option value="">— none —</option>
                   @for (a of assets; track a.id) { <option [value]="a.id">{{ a.slug }} ({{ a.kind }})</option> }
                 </select>
               </label>
@@ -136,7 +136,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
               }
               <label>Art asset
                 <select name="newBgAsset" [(ngModel)]="newBackground.assetId">
-                  <option [ngValue]="undefined">— none —</option>
+                  <option value="">— none —</option>
                   @for (a of assets; track a.id) { <option [value]="a.id">{{ a.slug }} ({{ a.kind }})</option> }
                 </select>
               </label>
@@ -199,7 +199,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
                 }
                 <label>Background
                   <select name="newSceneBg" [(ngModel)]="newScene.backgroundId">
-                    <option [ngValue]="undefined">— none —</option>
+                    <option value="">— none —</option>
                     @for (b of backgrounds; track b.id) { <option [value]="b.id">{{ b.name }}</option> }
                   </select>
                 </label>
@@ -239,7 +239,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
               </label>
               <label>Speaker
                 <select name="newLineChar" [(ngModel)]="newLine.characterId">
-                  <option [ngValue]="undefined">— narrator —</option>
+                  <option value="">— narrator —</option>
                   @for (c of characters; track c.id) { <option [value]="c.id">{{ c.displayName }}</option> }
                 </select>
               </label>
@@ -261,7 +261,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
                 }
                 <label>Target scene
                   <select name="newChoiceTarget" [(ngModel)]="newChoice.targetSceneId">
-                    <option [ngValue]="undefined">— pick —</option>
+                    <option value="">— pick —</option>
                     @for (s of scenesInSelectedAct(); track s.id) { <option [value]="s.id">{{ s.name }}</option> }
                   </select>
                 </label>
@@ -318,7 +318,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
               }
               <label>Kind
                 <select name="newAssetKind" [(ngModel)]="newAsset.kind">
-                  <option [ngValue]="undefined">— pick —</option>
+                  <option value="">— pick —</option>
                   @for (k of assetKinds; track k) { <option [value]="k">{{ k }}</option> }
                 </select>
               </label>
@@ -396,10 +396,9 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
     .header-actions { display: flex; gap: 0.5rem; }
     h1 { margin: 0; font-size: 1.4rem; }
     .three-pane { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr; gap: 1rem; margin-top: 1rem; }
-    .pane { color: #2c1140; background: #f4eef9; border: 1px solid #b88adb; border-radius: 6px; padding: 0.8rem; }
+    .pane { background: #f4eef9; border: 1px solid #b88adb; border-radius: 6px; padding: 0.8rem; }
     .pane h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
     .pane h3 { margin: 0.6rem 0 0.3rem; font-size: 0.95rem; }
-    .cast-swatch { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.4em; border: 1px solid #2c1140; border-radius: 2px; }
     .row-list { list-style: none; padding-left: 0; margin: 0.4rem 0; }
     .row-list li { padding: 0.15rem 0; }
     .link-btn { background: none; border: none; color: #5a2090; cursor: pointer; padding: 0; text-align: left; }
@@ -407,7 +406,7 @@ const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
     fieldset { border: 1px dashed #b88adb; border-radius: 4px; padding: 0.5rem; margin: 0.6rem 0; }
     fieldset legend { padding: 0 0.3rem; font-size: 0.85rem; color: #5a2090; }
     label { display: block; font-size: 0.85rem; margin: 0.3rem 0 0.6rem; color: #5a2090; }
-    label input, label textarea, label select { box-sizing: border-box; width: 100%; padding: 0.3rem; border-radius: 3px; border: 1px solid #c8a4e0; }
+    label input, label textarea, label select { width: 100%; padding: 0.3rem; border-radius: 3px; border: 1px solid #c8a4e0; }
     .primary-btn, .btn { padding: 0.4rem 0.9rem; border-radius: 4px; border: 1px solid #5a2090; background: #e9d6f7; cursor: pointer; }
     .primary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .field-error { color: #8b1f1f; font-size: 0.8rem; margin: 0.2rem 0 0.4rem; }
@@ -446,7 +445,7 @@ export class VnMakerRemoteComponent implements OnInit {
   newBackground: Partial<VnBackground> = {};
   newAct: Partial<VnAct> = {};
   newScene: Partial<VnScene> = { entryPoint: false };
-  newLine: Partial<VnLine> = { kind: 'SAY', lineIndex: 0 };
+  newLine: Partial<VnLine> = { lineIndex: 0 };
   newChoice: Partial<VnChoice> = {};
   newAsset: Partial<VnAsset> = {};
   genAsset: { slug?: string; kind?: string; theme?: string } = { kind: 'background' };
@@ -629,7 +628,7 @@ export class VnMakerRemoteComponent implements OnInit {
     this.http.post<VnLine>(
       `/api/vn/projects/${this.selectedProject.id}/scenes/${this.selectedScene.id}/lines`,
       this.newLine).subscribe({
-        next: l => { this.lines = [...this.lines, l]; this.newLine = { kind: 'SAY', lineIndex: this.lines.length }; this.submitted.line = false; this.successBanner = 'Line added.'; },
+        next: l => { this.lines = [...this.lines, l]; this.newLine = { lineIndex: this.lines.length }; this.submitted.line = false; this.successBanner = 'Line added.'; },
         error: e => this.errorBanner = this.fmt(e, 'create line'),
       });
   }
@@ -686,7 +685,7 @@ export class VnMakerRemoteComponent implements OnInit {
   private pollBuild(id: string): void {
     timer(0, 2000).pipe(
       takeUntil(this.destroy$),
-      exhaustMap(() => this.http.get<VnBuildJob>(`/api/vn/builds/${id}`).pipe(
+      switchMap(() => this.http.get<VnBuildJob>(`/api/vn/builds/${id}`).pipe(
         catchError(e => { this.errorBanner = this.fmt(e, 'poll build'); this.buildInFlight = false; return of(null); }))),
     ).subscribe(j => {
       if (!j) { this.destroy$.next(); return; }

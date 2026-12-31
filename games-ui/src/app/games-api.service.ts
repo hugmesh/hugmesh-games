@@ -17,29 +17,6 @@ export interface Game {
   domain?: string | null;
 }
 
-/** `chapters` row (GET /api/games/{id}/chapters). For an uploaded game `assetUrl`
- *  is the page's path inside the uploaded bundle, e.g. `act-one/index.html`. */
-export interface GameChapter {
-  id: number;
-  gameId: number;
-  name: string;
-  slug: string;
-  assetUrl: string | null;
-  sortOrder: number;
-}
-
-/** `publisher_game_scopes` row: a game the caller may publish. */
-export interface PublisherScope {
-  gameSlug: string;
-  grantedAt: string | null;
-}
-
-/** `mod_game_scopes` row: a moderator of one game. */
-export interface GameModerator {
-  casdoorId: string;
-  grantedByCasdoorId: string | null;
-}
-
 /** One `federation_modules` row (GET /api/federation/manifest). */
 export interface FederationRemote {
   slug: string;
@@ -262,63 +239,6 @@ export class GamesApiService {
     return this.http.delete<void>(this.url(`/games/launches/${encodeURIComponent(uid)}`), {
       withCredentials: true,
     });
-  }
-
-  chapters(gameId: number): Observable<GameChapter[]> {
-    return this.http.get<GameChapter[]>(this.url(`/games/${gameId}/chapters`), {
-      withCredentials: true,
-    });
-  }
-
-  // ── publisher (ROLE_GAMES_PUBLISHER or games admin) ──────────────────────
-  publisherScopes(): Observable<PublisherScope[]> {
-    return this.http.get<PublisherScope[]>(this.url('/publisher/scopes'), { withCredentials: true });
-  }
-
-  /** Whether this site serves a maker: its own manifest names it. (An address nothing
-   *  serves can still answer 200 with the site's front page.) */
-  makerServed(remote: string): Observable<boolean> {
-    return this.http
-      .get<{ name?: string }>(`/${remote}/remoteEntry.json`, { withCredentials: true })
-      .pipe(map((m) => m?.name === remote), catchError(() => of(false)));
-  }
-
-  uploadGame(bundle: File): Observable<unknown> {
-    const body = new FormData();
-    body.append('bundle', bundle, bundle.name);
-    return this.http.post(this.url('/admin/games/upload'), body, { withCredentials: true });
-  }
-
-  /** Games admin only: let someone publish the game with this short name. */
-  allowPublisher(slug: string, casdoorId: string): Observable<unknown> {
-    return this.http.post(
-      this.url('/admin/role-grants/grant-publisher'),
-      { targetCasdoorId: casdoorId, gameSlug: slug },
-      { withCredentials: true },
-    );
-  }
-
-  moderators(slug: string): Observable<GameModerator[]> {
-    return this.http.get<GameModerator[]>(
-      this.url(`/publisher/games/${encodeURIComponent(slug)}/mods`),
-      { withCredentials: true },
-    );
-  }
-
-  addModerator(slug: string, casdoorId: string): Observable<unknown> {
-    return this.http.post(
-      this.url('/publisher/grant-mod'),
-      { targetCasdoorId: casdoorId, gameSlug: slug },
-      { withCredentials: true },
-    );
-  }
-
-  removeModerator(slug: string, casdoorId: string): Observable<unknown> {
-    return this.http.post(
-      this.url('/publisher/revoke-mod'),
-      { targetCasdoorId: casdoorId, gameSlug: slug },
-      { withCredentials: true },
-    );
   }
 
   /** Probe the bundle document so a gateway refusal (403 + X-Resource-Denied)

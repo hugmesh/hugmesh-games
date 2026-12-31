@@ -5,6 +5,7 @@ import games.hugmesh.bff.controller.support.RealIssuer;
 import games.hugmesh.bff.service.GameSessionService;
 import games.hugmesh.bff.service.GameUploadService;
 import io.r2dbc.spi.ConnectionFactory;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -148,6 +149,14 @@ class ExportPluginFeaturesInstallIntegrationTest {
 
     private DatabaseClient db() {
         return DatabaseClient.create(connectionFactory);
+    }
+
+    /** Same fix-up as {@code GameUploadIntegrationTest}: seeds insert explicit ids. */
+    @BeforeEach
+    void syncGamesIdSequence() {
+        db().sql("SELECT setval(pg_get_serial_sequence('games','id'), "
+                        + "GREATEST((SELECT COALESCE(MAX(id),1) FROM games), 1))")
+                .fetch().rowsUpdated().block();
     }
 
     // ── 1: the plugin's current output ────────────────────────────────────────

@@ -2,17 +2,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { catchError, map, of, shareReplay } from 'rxjs';
-import { ApiFailure, GameChapter, GamesApiService, classifyFailure } from './games-api.service';
+import { ApiFailure, GamesApiService, classifyFailure } from './games-api.service';
 import {
   NEW_TAB_REASON,
   NEW_TAB_SLUGS,
-  WEB_NATIVE_SLUGS,
   bundleUrl,
   isMultiplayerSlug,
   mountRoute,
   sessionFrameQuery,
-  uploadedChapterUrl,
 } from './games.constants';
 import { PlayTogetherComponent, SessionChoice, SessionPanelComponent } from './play-together.component';
 import { ShellBridgeService } from './shell-bridge.service';
@@ -86,15 +83,6 @@ export class GamePlayComponent implements OnInit, OnDestroy {
   readonly multiplayer = signal(false);
   /** Alone, or a seat / watching place in a session; null until the member has chosen. */
   readonly choice = signal<SessionChoice | null>(null);
-  /** An uploaded game's chapters; the chooser shows when there is more than one. */
-  readonly chapters = signal<GameChapter[]>([]);
-  readonly chapter = signal<GameChapter | null>(null);
-  /** This game's catalog row, fetched once; null when it cannot be read. */
-  private readonly game$ = this.api.listGames().pipe(
-    map((games) => (games ?? []).find((g) => g.slug === this.slug) ?? null),
-    catchError(() => of(null)),
-    shareReplay(1),
-  );
   /** The launched bundle document, before any session parameters. */
   private baseUrl: string | null = null;
   /** Frame height in px when the bundle needs more than the CSS height; null
@@ -105,8 +93,7 @@ export class GamePlayComponent implements OnInit, OnDestroy {
   private lastOverflow: number | null = null;
   /** The iframe src. Angular treats <iframe src> as a RESOURCE_URL context;
    *  the value is same-origin and built only from an encoded slug + uid
-   *  (bundleUrl), or from those and a chapter path that uploadedChapterUrl has
-   *  checked to be a plain relative path, so trusting it is safe. */
+   *  (bundleUrl), never from a server-supplied string, so trusting it is safe. */
   readonly frameSrc = computed(() => {
     const url = this.frameUrl();
     return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
@@ -119,9 +106,14 @@ export class GamePlayComponent implements OnInit, OnDestroy {
     // The frame <-> shell protocol (event stream + relay writes). Serves this page's frame only.
     this.bridge.start(() => this.frame()?.nativeElement?.contentWindow ?? null);
     this.mode.set(NEW_TAB_SLUGS.includes(this.slug) ? 'new-tab' : 'here');
-    // On failure the name stays the slug; the launch call decides the state.
-    this.game$.subscribe((g) => {
-      if (g) this.name.set(g.name);
+    this.api.listGames().subscribe({
+      next: (games) => {
+        const g = (games ?? []).find((x) => x.slug === this.slug);
+        if (g) this.name.set(g.name);
+      },
+      error: () => {
+        /* name stays the slug; the launch call decides the state */
+      },
     });
     const resumeUid = this.route.snapshot.queryParamMap.get('uid');
     if (resumeUid) {
@@ -170,43 +162,7 @@ export class GamePlayComponent implements OnInit, OnDestroy {
       this.state.set('ready');
       return;
     }
-    if (WEB_NATIVE_SLUGS.includes(this.slug)) {
-      this.openInFrame(bundleUrl(this.slug, this.uid()));
-      return;
-    }
-    // Not a game this page knows: the catalog row says whether someone uploaded it.
-    this.game$.subscribe((g) => {
-      if (g?.currentVersionDir) this.loadChapters(g.id);
-      else this.openInFrame(bundleUrl(this.slug, this.uid()));
-    });
-  }
-
-  private loadChapters(gameId: number): void {
-    this.api.chapters(gameId).subscribe({
-      next: (rows) => {
-        const playable = (rows ?? []).filter((c) => uploadedChapterUrl(this.slug, 'x', c.assetUrl));
-        this.chapters.set(playable);
-        if (playable.length) this.playChapter(playable[0]);
-        else this.state.set('unknown');
-      },
-      error: (err) => {
-        this.failure.set(classifyFailure(err));
-        this.state.set('unreachable');
-      },
-    });
-  }
-
-  playChapter(c: GameChapter): void {
-    const uid = this.uid();
-    const url = uid ? uploadedChapterUrl(this.slug, uid, c.assetUrl) : null;
-    if (!url) return;
-    this.chapter.set(c);
-    this.frameHeight.set(null);
-    this.openInFrame(url);
-  }
-
-  /** Probe first, so a refusal is text and not a blank frame; then show it. */
-  private openInFrame(url: string): void {
+    const url = bundleUrl(this.slug, this.uid());
     this.api.probeBundle(url).subscribe({
       next: () => {
         this.baseUrl = url;

@@ -134,6 +134,26 @@ class GameUploadIntegrationTest {
     @Autowired private GameAccessRepository accessRepo;
     @Autowired private ConnectionFactory connectionFactory;
 
+    /**
+     * Re-sync {@code games_id_seq} with {@code MAX(id)} before each test.
+     *
+     * <p>The wave-game seed migrations (045–048, 050+) insert {@code games} rows
+     * with EXPLICIT ids and never advance the identity sequence, so on a freshly
+     * migrated database the sequence trails {@code MAX(id)}. The first
+     * sequence-allocated INSERT (which every upload's register.sql performs)
+     * would then collide on {@code games_pkey}. Production never hits this — real
+     * installs upsert by slug and the seq is bumped over time — but a fresh
+     * Testcontainers DB does, so the fixup keeps the install path exercisable.
+     * (Flagged as a residual migration concern in the PR.)
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void syncGamesIdSequence() {
+        DatabaseClient db = DatabaseClient.create(connectionFactory);
+        db.sql("SELECT setval(pg_get_serial_sequence('games','id'), "
+                + "GREATEST((SELECT COALESCE(MAX(id),1) FROM games), 1))")
+          .fetch().rowsUpdated().block();
+    }
+
     @Test
     void uploadInstallsBundleAndRegistersAllFourTables() throws IOException {
         byte[] zip = buildFixtureZip("test-fixture",

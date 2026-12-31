@@ -159,9 +159,7 @@ In this mode the **backend is an ordinary mesh BFF**: `jwk-set-uri` is the syste
 
 The bundle tier ([`wasm-fragment/`](wasm-fragment/)) sends its own `Content-Security-Policy` (`frame-ancestors 'self'`) and `X-Frame-Options: SAMEORIGIN`, so the shell's same-origin `<iframe>` of `/_remotes/wasm-fragment/<slug>/index.html` is admitted instead of being blanked by the gateway's `DENY` fallback. The 14 web-native games play inside the shell; the five Godot/SharedArrayBuffer bundles (cave, chess-godot, dodecahedron, field, shadows-of-the-net) open as a top-level document in a new tab, where the tier's COOP/COEP headers make them cross-origin isolated; their documents alone get `'unsafe-eval'` (Godot's `JavaScriptBridge.eval`).
 
-[`frontend/`](frontend/) is unchanged: it remains the **standalone two-realm portal** (games Casdoor, Godot federated remotes, upload/publisher/mod tooling). Anything the mesh mount does not offer — kick/ban, games-realm role sync — is managed there, and the mounted Settings screen says so.
-
-On a mesh, a games publisher or games admin makes and publishes games at `/games/publish` (linked from the catalog as "Make games"). It opens the two makers, which the gateway serves at `/games-rpg-maker/` and `/games-vn-maker/`, lists the caller's published games, takes a finished bundle, and manages each game's moderators. A games admin also uses it to allow someone to publish a game: a publisher can upload only games they have been given. An uploaded game runs on the mesh's own address, so give the publisher role only to people you trust with it.
+[`frontend/`](frontend/) is unchanged: it remains the **standalone two-realm portal** (games Casdoor, Godot federated remotes, upload/publisher/mod tooling). Anything the mesh mount does not offer — bundle upload, publisher and mod grants, kick/ban, games-realm role sync — is managed there, and the mounted Settings screen says so.
 
 ```bash
 cd games-ui && npm ci && npm run build -- --base-href=/games/   # dist/games/browser/remoteEntry.json, name "games"

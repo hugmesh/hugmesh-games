@@ -35,12 +35,6 @@ export function isGamesAdminSession(roles: readonly string[]): boolean {
   return roles.includes('games_admin');
 }
 
-/** Who the publishing studio is for: the games BFF admits these two roles to its
- *  publisher calls, and the makers' services admit them too. */
-export function canPublishGames(roles: readonly string[]): boolean {
-  return roles.includes('games_publisher') || roles.includes('games_admin');
-}
-
 function safeLocalStorage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
