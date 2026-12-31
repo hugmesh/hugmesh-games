@@ -26,7 +26,8 @@ export const DEBOUNCE_MS = 200;
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => UserPickerComponent), multi: true }],
   styles: [`
     :host { position: relative; display: inline-block; min-width: 0; }
-    input { width: 100%; min-width: 0; box-sizing: border-box; }
+    input { width: 100%; min-width: 0; min-height: 2.5rem; box-sizing: border-box; font: inherit; padding: .45rem .6rem;
+      background: var(--hug-bg-1, #fff); color: var(--hug-text, #111); border: 1px solid var(--hug-border, #888); border-radius: 6px; }
     .results { position: absolute; z-index: 20; left: 0; right: 0; margin: 2px 0 0; padding: 0; list-style: none;
       max-height: 14rem; overflow-y: auto; background: var(--hug-bg-1, #fff); color: var(--hug-fg, #111);
       border: 1px solid var(--hug-border, #888); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }

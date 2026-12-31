@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+      Move the games id counter past the seeds again.
+
+      057 set the counter after the last seed of its day. 062 (Character Forge) then
+      inserted a games row with an explicit id, MAX(id)+1, without touching the counter,
+      so on a fresh database the first game anyone uploads or publishes drew that same id
+      and failed on games_pkey. (A retry worked, because the failed insert used the id up.)
+
+      A changelog that inserts a games row with an explicit id needs a changeset like this
+      one after it. GamesIdSequenceChangesetXmlTest fails when it is missing.
+
+      GREATEST with last_value: never move the counter back on a database in use.
+    -->
+    <changeSet id="066-1-advance-games-id-seq" author="hugmesh" dbms="postgresql">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="games"/>
+        </preConditions>
+        <sql>
+SELECT setval(
+    pg_get_serial_sequence('games', 'id'),
+    GREATEST(COALESCE((SELECT MAX(id) FROM games), 1),
+             (SELECT last_value FROM games_id_seq)),
+    true
+);
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

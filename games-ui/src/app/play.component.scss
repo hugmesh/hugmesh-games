@@ -37,3 +37,14 @@
   margin: 0;
   font-size: 0.9rem;
 }
+
+.chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  [aria-pressed='true'] {
+    border-color: var(--hug-accent-soft);
+    font-weight: 600;
+  }
+}

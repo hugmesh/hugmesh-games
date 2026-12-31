@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { EMPTY, Observable, Subject, of, timer } from 'rxjs';
-import { catchError, switchMap, takeUntil } from 'rxjs/operators';
+import { catchError, exhaustMap, switchMap, takeUntil } from 'rxjs/operators';
 
 interface RpgProject     { id: string; slug: string; displayName: string; description?: string; ownerCasdoorId?: string; updatedAt?: string; }
 interface RpgArea        { id: string; projectId: string; slug: string; name: string; sortOrder: number; gridMode: boolean; theme?: string; }
@@ -271,7 +271,7 @@ const MAX_POLL_ERRORS = 5;
                 }
                 <label>Theme override (optional)
                   <select name="newRoomTheme" [(ngModel)]="newRoom.theme">
-                    <option [ngValue]="null">— inherit area theme —</option>
+                    <option [ngValue]="undefined">— inherit area theme —</option>
                     @for (t of themes; track t) { <option [ngValue]="t">{{ t }}</option> }
                   </select>
                 </label>
@@ -311,7 +311,7 @@ const MAX_POLL_ERRORS = 5;
               <legend>New exit</legend>
               <label>Direction
                 <select name="newExitDir" [(ngModel)]="newExit.direction">
-                  <option value="">— pick —</option>
+                  <option [ngValue]="undefined">— pick —</option>
                   @for (d of directions; track d) { <option [value]="d">{{ d }}</option> }
                 </select>
               </label>
@@ -323,7 +323,7 @@ const MAX_POLL_ERRORS = 5;
               }
               <label>Target room
                 <select name="newExitTo" [(ngModel)]="newExit.toRoomId">
-                  <option value="">— pick —</option>
+                  <option [ngValue]="undefined">— pick —</option>
                   @for (r of rooms; track r.id) { <option [value]="r.id">{{ r.name }} ({{ r.slug }})</option> }
                 </select>
               </label>
@@ -398,7 +398,7 @@ const MAX_POLL_ERRORS = 5;
               </label>
               <label>Icon asset
                 <select name="newItemIcon" [(ngModel)]="newItem.iconAssetId">
-                  <option value="">— none —</option>
+                  <option [ngValue]="undefined">— none —</option>
                   @for (a of assets; track a.id) { <option [value]="a.id">{{ a.slug }} ({{ a.kind }})</option> }
                 </select>
               </label>
@@ -437,7 +437,7 @@ const MAX_POLL_ERRORS = 5;
               }
               <label>Default room
                 <select name="newNpcRoom" [(ngModel)]="newNpc.defaultRoomId">
-                  <option value="">— none —</option>
+                  <option [ngValue]="undefined">— none —</option>
                   @for (r of rooms; track r.id) { <option [value]="r.id">{{ r.name }} ({{ r.slug }})</option> }
                 </select>
               </label>
@@ -446,7 +446,7 @@ const MAX_POLL_ERRORS = 5;
               </label>
               <label>Portrait asset
                 <select name="newNpcPortrait" [(ngModel)]="newNpc.portraitAssetId">
-                  <option value="">— none —</option>
+                  <option [ngValue]="undefined">— none —</option>
                   @for (a of assets; track a.id) { <option [value]="a.id">{{ a.slug }} ({{ a.kind }})</option> }
                 </select>
               </label>
@@ -651,7 +651,7 @@ const MAX_POLL_ERRORS = 5;
                     <p class="hint">{{ dialogueSnippet(n) }}</p>
                     <label>Portrait
                       <select [name]="'rosterPortrait-' + n.id" [(ngModel)]="n.portraitAssetId">
-                        <option value="">— none —</option>
+                        <option [ngValue]="null">— none —</option>
                         @for (a of assets; track a.id) { <option [value]="a.id">{{ a.slug }} ({{ a.kind }})</option> }
                       </select>
                     </label>
@@ -679,7 +679,7 @@ const MAX_POLL_ERRORS = 5;
               }
               <label>Kind
                 <select name="newAssetKind" [(ngModel)]="newAsset.kind">
-                  <option value="">— pick —</option>
+                  <option [ngValue]="undefined">— pick —</option>
                   @for (k of assetKinds; track k) { <option [value]="k">{{ k }}</option> }
                 </select>
               </label>
@@ -710,7 +710,7 @@ const MAX_POLL_ERRORS = 5;
               }
               <label>Kind
                 <select name="genAssetKind" [(ngModel)]="genAsset.kind">
-                  <option value="">— pick —</option>
+                  <option [ngValue]="undefined">— pick —</option>
                   @for (k of generateKinds; track k) { <option [value]="k">{{ k }}</option> }
                 </select>
               </label>
@@ -895,7 +895,7 @@ const MAX_POLL_ERRORS = 5;
     header { display: flex; justify-content: space-between; align-items: center; }
     h1 { margin: 0; font-size: 1.4rem; }
     .three-pane { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr; gap: 1rem; margin-top: 1rem; }
-    .pane { background: #ecf3ff; border: 1px solid #8aa8d8; border-radius: 6px; padding: 0.8rem; }
+    .pane { color: #14284f; background: #ecf3ff; border: 1px solid #8aa8d8; border-radius: 6px; padding: 0.8rem; }
     .pane h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
     .pane h3 { margin: 0.6rem 0 0.3rem; font-size: 0.95rem; }
     .row-list { list-style: none; padding-left: 0; margin: 0.4rem 0; }
@@ -905,7 +905,7 @@ const MAX_POLL_ERRORS = 5;
     fieldset { border: 1px dashed #8aa8d8; border-radius: 4px; padding: 0.5rem; margin: 0.6rem 0; }
     fieldset legend { padding: 0 0.3rem; font-size: 0.85rem; color: #20448c; }
     label { display: block; font-size: 0.85rem; margin: 0.3rem 0 0.6rem; color: #20448c; }
-    label input, label textarea, label select { width: 100%; padding: 0.3rem; border-radius: 3px; border: 1px solid #aabddf; }
+    label input, label textarea, label select { box-sizing: border-box; width: 100%; padding: 0.3rem; border-radius: 3px; border: 1px solid #aabddf; }
     .primary-btn, .btn { padding: 0.4rem 0.9rem; border-radius: 4px; border: 1px solid #20448c; background: #cfe0ff; cursor: pointer; }
     .primary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .field-error { color: #8b1f1f; font-size: 0.8rem; margin: 0.2rem 0 0.4rem; }
@@ -1568,7 +1568,7 @@ export class RpgMakerRemoteComponent implements OnInit, OnDestroy {
     this.pollErrors = 0;
     timer(0, 2000).pipe(
       takeUntil(this.destroy$),
-      switchMap(() => this.http.get<RpgBuildJob>(`/api/rpg/builds/${id}`).pipe(
+      exhaustMap(() => this.http.get<RpgBuildJob>(`/api/rpg/builds/${id}`).pipe(
         catchError(e => {
           if (++this.pollErrors >= MAX_POLL_ERRORS) {
             this.errorBanner = this.fmt(e, 'poll build');

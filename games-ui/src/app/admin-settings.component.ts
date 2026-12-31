@@ -4,9 +4,6 @@ import { GamesAdminForbiddenComponent, GamesUnreachableComponent } from './statu
 
 /** What this mount does NOT offer, stated so an admin is told, not left guessing. */
 export const NOT_ON_THIS_MOUNT: readonly string[] = [
-  'Bundle upload',
-  'Publisher grants',
-  'Mod grants',
   'Kick / ban actions',
   'Games-realm role sync',
 ];
