@@ -145,10 +145,15 @@ class JoinRequestFlowTest {
         assertThat(done.decidedByName()).isEqualTo("mo");
         assertThat(CasdoorFixture.signIn(name)).isEqualTo(200);
         assertThat(signInThroughBff(CasdoorFixture.PASSWORD)).isEqualTo(200);
-        assertThat(signInThroughBff("wrong-password")).as("a wrong password is not 'wait for a moderator'").isNotEqualTo(403);
+        assertThat(signInThroughBff("wrong-password")).as("a wrong password is refused, not a server error").isEqualTo(401);
         assertThat(CasdoorFixture.user(name)).containsEntry("displayName", "Ada").containsEntry("isAdmin", false);
         assertThat(service.waiting().collectList().block()).isEmpty();
         assertThat(service.decided().map(JoinRequest::username).collectList().block()).containsExactly(name);
+    }
+
+    @Test
+    void anUnknownNameLooksLikeAWrongPassword() {
+        assertThat(signInThroughBff(CasdoorFixture.PASSWORD)).isEqualTo(401);
     }
 
     @Test

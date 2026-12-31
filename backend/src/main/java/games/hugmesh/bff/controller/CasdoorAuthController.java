@@ -101,7 +101,7 @@ public class CasdoorAuthController {
                 .bodyValue(form)
                 .retrieve()
                 .bodyToMono(Map.class)
-                .onErrorMap(WebClientResponseException.class, CasdoorAuthController::notLetIn)
+                .onErrorMap(WebClientResponseException.class, CasdoorAuthController::signInError)
                 .map(m -> (Map<String, Object>) m)
                 // Side-effect: prime the user directory's name → id
                 // cache from the JWT we just minted. The friends graph
@@ -112,12 +112,16 @@ public class CasdoorAuthController {
                 .doOnNext(this::cacheLoginFromTokenResponse);
     }
 
-    /** A blocked account has not been let in yet, or was blocked since. Every other error stays as it was. */
-    private static Throwable notLetIn(WebClientResponseException e) {
-        return e.getResponseBodyAsString().contains("forbidden to sign in")
-                ? new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "This account cannot sign in yet. A moderator has to let it in.")
-                : e;
+    /** 403: blocked, or not let in yet. 401: wrong name or password. 502: anything else is our side's fault. */
+    private static Throwable signInError(WebClientResponseException e) {
+        String body = e.getResponseBodyAsString();
+        if (body.contains("forbidden to sign in")) {
+            return new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "This account cannot sign in yet. A moderator has to let it in.");
+        }
+        return body.contains("invalid_grant")
+                ? new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials")
+                : new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The sign-in service failed.");
     }
 
     /**
