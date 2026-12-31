@@ -151,6 +151,8 @@ The host nginx (`frontend/nginx.conf` + `frontend/nginx-tls.conf`) ships `limit_
 
 The `auth` zone was raised from `1 r/s burst=4` to `5 r/s burst=20` after the tighter setting locked out real logins: the federation runtime and Angular bootstrap fire ~5–8 `/api/auth/*` requests per legitimate sign-in, well over the original cap. The BFF's Cassandra-backed credential throttle (decision 017, 20-per-minute fleet-wide) is the dedicated brute-force defense; the edge zone is the volumetric floor.
 
+The BFF's throttle counts by address, taken from the entries our own proxies added to `X-Forwarded-For`. `APP_RATE_LIMIT_PROXIES_IN_FRONT` says how many proxies that is: 1 on the plain compose stack, 2 by default in `compose.prod.yml` and `compose.staging.yml` (TLS terminator, then nginx). Set it to 1 with `PROD_FRONTEND_BIND=0.0.0.0:`. Too low, and everybody behind the outer proxy shares one limit; too high, and a caller can choose the address that is counted.
+
 If a budget is being hit legitimately under load:
 
 1. Watch the `429` rate in nginx access logs (or edge-LB observability) to identify the saturated zone.

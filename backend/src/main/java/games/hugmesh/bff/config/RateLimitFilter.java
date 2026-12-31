@@ -23,6 +23,8 @@ import reactor.core.publisher.Mono;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -84,6 +86,7 @@ public class RateLimitFilter implements WebFilter {
     // the brute-force attacker the cap targets.
     private final Duration window;
     private final int maxPerWindow;
+    private final int proxiesInFront;
 
     /**
      * Path prefixes the limiter applies to. Anything else is passed
@@ -122,12 +125,14 @@ public class RateLimitFilter implements WebFilter {
             ObjectProvider<RevocationListService> revocationProvider,
             CircuitBreakerRegistry circuitBreakerRegistry,
             @Value("${app.rate-limit.auth.window-seconds:60}") long windowSeconds,
-            @Value("${app.rate-limit.auth.max-per-window:20}") int maxPerWindow) {
+            @Value("${app.rate-limit.auth.max-per-window:20}") int maxPerWindow,
+            @Value("${app.rate-limit.proxies-in-front:1}") int proxiesInFront) {
         this.distributedProvider = distributedProvider;
         this.revocationProvider  = revocationProvider;
         this.cassandraBreaker    = circuitBreakerRegistry.circuitBreaker("cassandra");
         this.window = Duration.ofSeconds(windowSeconds);
         this.maxPerWindow = maxPerWindow;
+        this.proxiesInFront = proxiesInFront;
     }
 
     @Override
@@ -187,7 +192,7 @@ public class RateLimitFilter implements WebFilter {
             return chain.filter(exchange);
         }
 
-        String ip = clientIp(exchange);
+        String ip = clientIp(exchange, proxiesInFront);
         String key = ip + "|" + prefix;
         Bucket b = buckets.computeIfAbsent(key, k -> new Bucket(window, maxPerWindow));
 
@@ -239,12 +244,17 @@ public class RateLimitFilter implements WebFilter {
         return null;
     }
 
-    private static String clientIp(ServerWebExchange exchange) {
-        var fwd = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
-        if (fwd != null && !fwd.isBlank()) {
-            int comma = fwd.indexOf(',');
-            return (comma >= 0 ? fwd.substring(0, comma) : fwd).trim();
-        }
+    /**
+     * The caller's address. Each proxy in front appends the address it saw, so only the last
+     * {@code proxiesInFront} entries of X-Forwarded-For are ours; anything before them was sent
+     * by the caller, who could otherwise pick a fresh bucket for every try.
+     */
+    static String clientIp(ServerWebExchange exchange, int proxiesInFront) {
+        List<String> seen = proxiesInFront < 1 ? List.of()
+                : exchange.getRequest().getHeaders().getOrEmpty("X-Forwarded-For").stream()
+                        .flatMap(line -> Arrays.stream(line.split(",")))
+                        .map(String::trim).filter(s -> !s.isEmpty()).toList();
+        if (!seen.isEmpty()) return seen.get(Math.max(0, seen.size() - proxiesInFront));
         InetSocketAddress addr = exchange.getRequest().getRemoteAddress();
         return addr == null ? "unknown" : addr.getAddress().getHostAddress();
     }
