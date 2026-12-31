@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!--
+      Every title accepts every input device (hugmesh-games#15, step 2;
+      operator decision 2026-12-30: "all possible").
+
+      Until now only three-wizards and dodecahedron had gamepad, keyboard,
+      mouse and touch rows (026-5). With app.input.gate3-enabled=true, gate 3
+      in InputEventController would refuse those events for every other title.
+      This gives each game in the games table all event types of the four
+      device kinds. The flag stays off; this only adds the rows it would read.
+
+      Two things it leaves alone:
+        * a game that already has any row of the four kinds: an uploaded game's
+          own register.sql declared its list, and that choice stands;
+        * a row someone disabled (ON CONFLICT DO NOTHING).
+      games.features.<kind> (gate 2) still applies on top of these rows.
+
+      A changeset that adds a game after this one must add its rows as well;
+      InputGateFeatureFlagsMigrationTest fails when one is missing.
+      Append only.
+    -->
+    <changeSet id="067-1-input-device-event-support" author="hugmesh">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="game_event_support"/>
+        </preConditions>
+        <sql>
+            INSERT INTO game_event_support (game_slug, event_kind, event_type, direction)
+            SELECT g.slug, t.kind, t.type, 'both'
+              FROM games g
+             CROSS JOIN input_event_types t
+             WHERE g.slug IS NOT NULL
+               AND t.kind IN ('gamepad', 'keyboard', 'mouse', 'touch')
+               AND NOT EXISTS (
+                       SELECT 1 FROM game_event_support s
+                        WHERE s.game_slug = g.slug
+                          AND s.event_kind IN ('gamepad', 'keyboard', 'mouse', 'touch'))
+            ON CONFLICT (game_slug, event_kind, event_type) DO NOTHING;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

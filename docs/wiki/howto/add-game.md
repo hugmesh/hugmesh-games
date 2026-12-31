@@ -88,7 +88,8 @@ For a game with its own Angular remote, use [`044-chess-game.xml`](../../../back
 - `chapters` — one row per export preset.
 - `federation_modules` — the per-game remote (or point at `wasm-fragment` if no per-game frontend).
 - `game_access` — at least one row, typically `(scope='all', value=NULL)` for public.
-- `input_event_types` / `game_event_support` — only if the game relays a new `(kind, type)` over `/api/input` (see changesets 050/052/056).
+- `game_event_support` — every gamepad, keyboard, mouse and touch event the game accepts (copy the insert in 067 for one slug); a migration test fails without them.
+- `input_event_types` / `game_event_support` — also the rows for a new `(kind, type)` the game relays over `/api/input` (see changesets 050/052/056).
 
 Append an `<include … relativeToChangelogFile="false"/>` to [`db.changelog-master.xml`](../../../backend/src/main/resources/db/changelog/db.changelog-master.xml).
 
