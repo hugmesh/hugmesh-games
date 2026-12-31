@@ -101,8 +101,8 @@ events and `sendWorld` for world-state broadcasts).
   `instant_loadout`). Refused requests get **405**. Changeset 063 seeds
   `world` and `control` true for every game, so the relay passes.
 - Gate 3: a per-game opt-in through `game_event_support`. It exists but is
-  **off** by default (`app.input.gate3-enabled=false`): every title has its rows,
-  but no live run has proven that none loses input. When on, an unlisted `(gameSlug, kind, type)` gets **405**.
+  **off** by default (`app.input.gate3-enabled=false`), because most titles have
+  no rows yet. When on, an unlisted `(gameSlug, kind, type)` gets **405**.
 
 The source is the class Javadoc in `InputEventController`.
 

@@ -73,10 +73,11 @@ import java.util.stream.Collectors;
  *   <li><b>Gate 3 — per-game opt-in, present but OFF.</b> When {@code
  *       app.input.gate3-enabled} is true, the {@code (gameSlug, kind, type)}
  *       triple must be an enabled {@code game_event_support} row; 405
- *       otherwise. Every shipped title's rows are seeded (relay rows by
- *       050/052/056/065, all device events by 026-5/067), but it defaults
- *       to false and stays false until a live run shows that no title
- *       loses input (decision 103c = A, hugmesh-games#15).</li>
+ *       otherwise. It defaults to false and must stay false until every
+ *       shipped title's rows are seeded (decision 103c = A): on origin/main
+ *       only three-wizards and dodecahedron have input rows, eleven titles
+ *       have relay rows only, and several have none, so turning it on today
+ *       would silently refuse real input.</li>
  * </ol>
  *
  * <p>Gates 2 and 3 read through {@link InputGateLookup}, which caches both
@@ -240,8 +241,8 @@ public class InputEventController {
     /**
      * Gate 3 (decision 103c = A): present but OFF by default. With
      * {@code app.input.gate3-enabled=true} the triple must be an enabled
-     * {@code game_event_support} row. Do not enable it before the live run
-     * the class Javadoc asks for.
+     * {@code game_event_support} row. Do not enable it until every shipped
+     * title's rows are seeded — see the class Javadoc.
      */
     private Mono<Void> checkEventSupport(String slug, String kind, String type) {
         if (!gate3Enabled) {
