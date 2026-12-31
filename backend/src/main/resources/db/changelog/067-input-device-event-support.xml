@@ -25,7 +25,7 @@
       InputGateFeatureFlagsMigrationTest fails when one is missing.
       Append only.
     -->
-    <changeSet id="066-1-input-device-event-support" author="hugmesh">
+    <changeSet id="067-1-input-device-event-support" author="hugmesh">
         <preConditions onFail="MARK_RAN">
             <tableExists tableName="game_event_support"/>
         </preConditions>

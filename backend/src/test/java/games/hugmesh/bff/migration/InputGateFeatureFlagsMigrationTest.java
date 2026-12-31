@@ -340,14 +340,14 @@ class InputGateFeatureFlagsMigrationTest {
         assertThat(gates.enabledEvents("no-such-game-063").block()).isEmpty();
     }
 
-    /** The slug's enabled triples without the device events 066 gives every game. */
+    /** The slug's enabled triples without the device events 067 gives every game. */
     private Set<String> relayOnly(String slug) {
         return gates.enabledEvents(slug).block().stream()
                 .filter(e -> !e.matches("(gamepad|keyboard|mouse|touch):.*"))
                 .collect(java.util.stream.Collectors.toSet());
     }
 
-    /** hugmesh-games#15, step 2: changeset 066, plus any game a later changeset adds. */
+    /** hugmesh-games#15, step 2: changeset 067, plus any game a later changeset adds. */
     @Test
     void everySeededGameAcceptsEveryGamepadKeyboardMouseAndTouchEvent() {
         List<String> missing = db().sql("SELECT g.slug || ' ' || t.kind || ':' || t.type AS m "

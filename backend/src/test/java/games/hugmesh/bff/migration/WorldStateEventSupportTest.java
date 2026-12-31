@@ -147,8 +147,8 @@ class WorldStateEventSupportTest {
     }
 
     @Test
-    void the066ChangesetCoversTheFourDeviceKindsForEveryGame() throws Exception {
-        String changeset = "db/changelog/066-input-device-event-support.xml";
+    void the067ChangesetCoversTheFourDeviceKindsForEveryGame() throws Exception {
+        String changeset = "db/changelog/067-input-device-event-support.xml";
         assertThat(masterIncludes()).containsOnlyOnce(changeset);
         assertThat(masterIncludes().indexOf(changeset)).isGreaterThan(masterIncludes().indexOf(CHANGESET));
         String sql = resource(changeset).replaceAll("(?s)<!--.*?-->", "").replaceAll("\\s+", " ");
