@@ -48,10 +48,9 @@ account is refused; the app's own credentials may add, change and delete users; 
 `update-user?columns=` changes only the named columns. Casdoor did not enforce a password
 length for `add-user`, so the BFF does (10 characters).
 
-The mesh shell's games pages (`games-ui`) show the same queue under *People waiting*.
-
 ## Not covered
 
 - Signing up with GitHub or another provider. The old button on `/registration` called an
   endpoint that never existed and is gone.
 - Telling the person by e-mail that they were let in. No address is asked for.
+- The same queue inside the mesh shell's games pages (`games-ui`).
