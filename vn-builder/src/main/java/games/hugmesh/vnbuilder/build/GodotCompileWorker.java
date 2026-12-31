@@ -18,7 +18,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.OffsetDateTime;
-import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
@@ -74,8 +73,8 @@ public class GodotCompileWorker {
                 .flatMap(project -> Mono.fromCallable(() -> Files.createDirectories(buildDir(job)))
                         .subscribeOn(Schedulers.boundedElastic())
                         .then(renderer.render(project, buildDir(job)))
-                        .flatMap(rendered -> setStatus(job, BuildStatus.EXPORTING, 40, "rendered " + rendered.orderedActs().size() + " acts")
-                                .flatMap(j -> exportAndPackage(j, project, rendered.orderedActs())))
+                        .flatMap(rendered -> setStatus(job, BuildStatus.EXPORTING, 40, "rendered " + rendered.orderedActs().size() + " acts"))
+                        .flatMap(j -> exportAndPackage(j, project))
                         .flatMap(zip -> uploadAndFinish(job, zip)))
                 .onErrorResume(err -> fail(job, err.toString()));
     }
@@ -84,24 +83,17 @@ public class GodotCompileWorker {
         return workdir.resolve(job.getProjectId().toString()).resolve(job.getId().toString());
     }
 
-    private Mono<byte[]> exportAndPackage(VnBuildJob job, VnProject project, List<VnAct> acts) {
-        return Mono.fromCallable(() -> doExportAndPackage(job, project, acts)).subscribeOn(Schedulers.boundedElastic());
+    private Mono<byte[]> exportAndPackage(VnBuildJob job, VnProject project) {
+        return Mono.fromCallable(() -> doExportAndPackage(job, project)).subscribeOn(Schedulers.boundedElastic());
     }
 
-    private byte[] doExportAndPackage(VnBuildJob job, VnProject project, List<VnAct> acts) throws IOException {
+    private byte[] doExportAndPackage(VnBuildJob job, VnProject project) throws IOException {
         Path bd = buildDir(job);
         Path godotSrc = bd.resolve("godot-src");
         Path stage = bd.resolve("stage");
         Files.createDirectories(stage.resolve("bundle"));
 
-        // In the author's order, not the alphabet's: this is the chapter order players see.
-        List<String> actOrder = acts.stream().map(VnAct::getSlug).toList();
-        List<Path> actDirs = listActDirs(godotSrc).stream()
-                .sorted(Comparator.comparingInt(d -> {
-                    int i = actOrder.indexOf(d.getFileName().toString());
-                    return i < 0 ? Integer.MAX_VALUE : i;
-                }))
-                .toList();
+        List<Path> actDirs = listActDirs(godotSrc);
         if (actDirs.isEmpty()) {
             actDirs = List.of(godotSrc.resolve("acts/main"));
             Path bundleAct = stage.resolve("bundle/main");
@@ -172,28 +164,17 @@ public class GodotCompileWorker {
         for (Path ad : actDirs) {
             String actSlug = ad.getFileName().toString();
             String chapterSlug = project.getSlug() + "-" + actSlug;
-            String actName = acts.stream()
-                    .filter(a -> actSlug.equals(a.getSlug()) && a.getName() != null && !a.getName().isBlank())
-                    .map(VnAct::getName).findFirst().orElse(actSlug);
             sql.append("INSERT INTO chapters (game_id, slug, name, sort_order, asset_url, scene_type) VALUES (")
                .append("(SELECT id FROM games WHERE slug = '").append(project.getSlug()).append("'), '")
                .append(chapterSlug).append("', '")
-               .append(escape(actName)).append("', ").append(order++)
+               .append(escape(actSlug)).append("', ").append(order++)
                // asset_url is a path WITHIN the unpacked version dir.
                // BFF's GameUploadService strips the `bundle/` prefix on
                // extract, so the chapter row must record the post-strip
                // path. See the RPG-side worker for the full rationale.
                .append(", '").append(actSlug).append("/index.html', 'vn')")
-               .append(" ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, sort_order = EXCLUDED.sort_order, asset_url = EXCLUDED.asset_url;\n");
+               .append(" ON CONFLICT (slug) DO UPDATE SET sort_order = EXCLUDED.sort_order, asset_url = EXCLUDED.asset_url;\n");
         }
-        // Open to every player on publish, as the rpg-builder worker does. Without this row
-        // the game is in the catalogue but no player may launch it. NOT EXISTS, not
-        // ON CONFLICT: scope_value is NULL here, and NULLs never conflict in the unique key.
-        sql.append("INSERT INTO game_access (game_id, scope, scope_value, granted_by, granted_at) ")
-           .append("SELECT g.id, 'all', NULL, 'system:vn-builder', NOW() FROM games g WHERE g.slug = '")
-           .append(project.getSlug())
-           .append("' AND NOT EXISTS (SELECT 1 FROM game_access ga WHERE ga.game_id = g.id ")
-           .append("AND ga.scope = 'all' AND ga.scope_value IS NULL);\n");
         Files.writeString(stage.resolve("register.sql"), sql.toString(), StandardCharsets.UTF_8);
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();

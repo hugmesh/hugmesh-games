@@ -85,5 +85,4 @@
     <include file="db/changelog/063-input-gate-feature-flags.xml" relativeToChangelogFile="false"/>
     <include file="db/changelog/064-session-invites-and-watchers.xml" relativeToChangelogFile="false"/>
     <include file="db/changelog/065-world-state-event-support.xml" relativeToChangelogFile="false"/>
-    <include file="db/changelog/066-advance-games-id-seq-again.xml" relativeToChangelogFile="false"/>
 </databaseChangeLog>

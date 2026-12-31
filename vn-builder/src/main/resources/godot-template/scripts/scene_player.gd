@@ -88,26 +88,15 @@ func _ready() -> void:
         return
     _enter_scene(entry_id)
 
-# One export holds every act, and the page is served once per act, as
-# <act-slug>/index.html, so the address says which act to play. Opened any other
-# way (the editor, a renamed folder), play the first act there is.
 func _detect_act_slug() -> String:
-    var from_url := _act_from_url()
-    if from_url != "" and FileAccess.file_exists(DATA_PATH.replace("{act_slug}", from_url)):
-        return from_url
-    var acts := DirAccess.get_directories_at("res://acts")
-    acts.sort()
-    return acts[0] if not acts.is_empty() else "main"
-
-func _act_from_url() -> String:
-    if not OS.has_feature("web"):
-        return ""
-    var raw: Variant = JavaScriptBridge.eval("window.location.pathname")
-    if raw == null:
-        return ""
-    # Second-to-last path segment: …/<act>/index.html
-    var parts: PackedStringArray = str(raw).split("/", false)
-    return parts[parts.size() - 2] if parts.size() >= 2 else ""
+    # The bundle is exported per act under bundle/<act-slug>/index.html;
+    # the act_slug is the parent of the running scene path. Defaulting
+    # to "main" so a one-act stub still works.
+    var scene_path := get_tree().current_scene.scene_file_path
+    if scene_path.begins_with("res://acts/"):
+        var parts := scene_path.replace("res://acts/", "").split("/")
+        return parts[0]
+    return "main"
 
 func _enter_scene(scene_id: String) -> void:
     current_scene_id = scene_id

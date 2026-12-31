@@ -205,46 +205,6 @@ describe('GamePlayComponent (M2)', () => {
     fixture.destroy();
     http.expectOne('/games/api/games/launches/CHASE').flush(null);
   });
-
-  describe('an uploaded game', () => {
-    const row = { id: 22, name: 'Flatland', slug: 'flatland-vn', description: null, thumbnailUrl: null, sortOrder: 0, currentVersionDir: '/v/1' };
-    const chapter = (id: number, name: string, assetUrl: string) => ({ id, gameId: 22, name, slug: `c${id}`, assetUrl, sortOrder: id });
-
-    async function launched(chapters: unknown[]) {
-      await setup('flatland-vn');
-      http.expectOne('/games/api/games').flush([row]);
-      http.expectOne('/games/api/games/flatland-vn/launch').flush({ uid: 'U9', expiresAt: 'later', gameSlug: 'flatland-vn' });
-      http.expectOne('/games/api/games/22/chapters').flush(chapters);
-    }
-    const src = () => el().querySelector('[data-testid="games-play-frame"]')?.getAttribute('src');
-    const url = (act: string) => `/games/api/assets/levels/flatland-vn/U9/${act}/index.html?launch_uid=U9`;
-    function leave() {
-      fixture.destroy();
-      http.expectOne('/games/api/games/launches/U9').flush(null);
-    }
-
-    it('plays its first chapter from the games service, and changes chapter on request', async () => {
-      await launched([chapter(1, 'Act one', 'act-one/index.html'), chapter(2, 'Act two', 'act-two/index.html')]);
-      http.expectOne(url('act-one')).flush('<html></html>');
-      fixture.detectChanges();
-      expect(src()).toBe(url('act-one'));
-      const buttons = el().querySelectorAll<HTMLButtonElement>('[data-testid="games-play-chapters"] button');
-      expect(Array.from(buttons).map((b) => b.textContent?.trim())).toEqual(['Act one', 'Act two']);
-      buttons[1].click();
-      http.expectOne(url('act-two')).flush('<html></html>');
-      fixture.detectChanges();
-      expect(src()).toBe(url('act-two'));
-      leave();
-    });
-
-    it('never frames a chapter whose stored path leaves the game', async () => {
-      await launched(['../../x/index.html', '//evil.example/a', 'https://evil.example/', 'a/../b.html', '', null].map((u, i) => chapter(i, 'x', u as string)));
-      fixture.detectChanges();
-      expect(src()).toBeUndefined();
-      expect(el().querySelector('[data-testid="games-play-unknown"]')).not.toBeNull();
-      leave();
-    });
-  });
 });
 
 

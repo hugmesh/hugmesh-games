@@ -165,20 +165,4 @@ class GodotCompileWorkerTest {
                 .verifyComplete();
         assertThat(bff.zip.get()).as("a stub must never reach the BFF").isNull();
     }
-
-    @Test
-    void publishingOpensTheGameToPlayersAndNamesTheChapter(@TempDir Path workdir) throws IOException {
-        VnProject p = project();
-        when(projects.findById(any(UUID.class))).thenReturn(Mono.just(p));
-        CapturingBff bff = new CapturingBff();
-
-        StepVerifier.create(worker(workdir, new RealExporter(), bff, true).execute(job(p.getId())))
-                .assertNext(j -> assertThat(j.getStatus()).isEqualTo(BuildStatus.DONE))
-                .verifyComplete();
-
-        String sql = new String(unzip(bff.zip.get()).get("register.sql"), StandardCharsets.UTF_8);
-        assertThat(sql).contains("INSERT INTO game_access", "'all', NULL, 'system:vn-builder'",
-                "g.slug = 'flatland-vn'");
-        assertThat(sql).contains("'flatland-vn-spaceland-encounter', 'Spaceland Encounter', 0");
-    }
 }

@@ -123,7 +123,7 @@ interface ModGameScope {
     .publisher-page { padding: 1.5rem; }
     .publisher-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
     h1 { margin: 0; font-size: 1.4rem; }
-    .card { color: #14284f; background: #ecf3ff; border: 1px solid #8aa8d8; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+    .card { background: #ecf3ff; border: 1px solid #8aa8d8; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
     .scope-list, .mod-list { list-style: none; padding-left: 0; }
     .link-btn { background: none; border: none; color: #20448c; cursor: pointer; padding: 0; text-decoration: underline; }
     .link-btn.active { font-weight: 600; }

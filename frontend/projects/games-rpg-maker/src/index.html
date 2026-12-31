@@ -2,18 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>RPG Maker</title>
+  <title>RPG Maker — federated remote</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="data:,">
-  <style>
-    body { margin: 0; background: #0a0a12; color: #e8e8f0; font-family: system-ui, sans-serif; line-height: 1.5; }
-  </style>
   <script type="esms-options">{ "shimMode": true }</script>
-  <!-- Served from the installed npm package (angular.json assets), so the page needs no CDN. -->
+  <!-- Vendored copy of es-module-shims (see host src/assets/) so
+       standalone/offline debugging works without external CDN access
+       — host vendored-shim policy, decision-023. Shipped into this
+       remote's dist via the angular.json assets entry. -->
   <script src="assets/es-module-shims.js"></script>
 </head>
 <body>
-  <app-maker-page></app-maker-page>
+  <p>RPG Maker remote — load via federation.</p>
 </body>
 </html>

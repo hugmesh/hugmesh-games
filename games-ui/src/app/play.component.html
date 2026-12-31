@@ -51,15 +51,6 @@
         @if (multiplayer() && !choice()) {
           <hug-games-play-together [slug]="slug" [gameName]="name()" (choose)="onChoose($event)"></hug-games-play-together>
         } @else {
-          @if (chapters().length > 1) {
-            <div class="chapters" role="group" aria-label="Chapters" data-testid="games-play-chapters">
-              @for (c of chapters(); track c.id) {
-                <button type="button" class="hg-btn" [attr.aria-pressed]="c.id === chapter()?.id" (click)="playChapter(c)">
-                  {{ c.name }}
-                </button>
-              }
-            </div>
-          }
           <div class="frame-wrap" [style.height.px]="frameHeight()" data-testid="games-play-frame-wrap">
             <iframe
               #frame

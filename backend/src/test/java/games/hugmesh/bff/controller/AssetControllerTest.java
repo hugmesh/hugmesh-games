@@ -196,28 +196,4 @@ class AssetControllerTest {
                 })
                 .verify();
     }
-
-    @Test
-    void anUploadedGamePageMayStartAndBeFramedByTheSameSite(
-            @org.junit.jupiter.api.io.TempDir Path root) throws java.io.IOException {
-        java.nio.file.Files.createDirectories(root.resolve("v1/act"));
-        java.nio.file.Files.writeString(root.resolve("v1/act/index.html"), "<html></html>");
-        java.nio.file.Files.writeString(root.resolve("v1/act/index.js"), "1");
-        GameRepository games = games();
-        when(games.findBySlug("my-novel")).thenReturn(Mono.just(newGame("my-novel", root.resolve("v1").toString())));
-        AssetController ctl = controller(launches(), games,
-                new games.hugmesh.bff.upload.FilesystemUploadStorage(root), false);
-
-        StepVerifier.create(ctl.getLevelAsset("my-novel", "/act/index.html"))
-                .assertNext(r -> {
-                    assertThat(r.getStatusCode()).isEqualTo(HttpStatus.OK);
-                    assertThat(r.getHeaders().getFirst("X-Frame-Options")).isEqualTo("SAMEORIGIN");
-                    assertThat(r.getHeaders().getFirst("Content-Security-Policy"))
-                            .contains("'unsafe-inline'", "'wasm-unsafe-eval'", "frame-ancestors 'self'");
-                })
-                .verifyComplete();
-        StepVerifier.create(ctl.getLevelAsset("my-novel", "/act/index.js"))
-                .assertNext(r -> assertThat(r.getHeaders().getFirst("Content-Security-Policy")).isNull())
-                .verifyComplete();
-    }
 }
