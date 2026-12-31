@@ -56,6 +56,9 @@ services:
     image: hugmesh-games/bff:${HUGMESH_TAG:?HUGMESH_TAG must be set on staging}
     environment:
       SPRING_PROFILES_ACTIVE: staging
+      # The outer proxy that ends TLS, then this stack's own nginx. Set it to 1 when nginx
+      # itself takes the public traffic.
+      APP_RATE_LIMIT_PROXIES_IN_FRONT: ${APP_RATE_LIMIT_PROXIES_IN_FRONT:-2}
       # Fail fast at boot if any prod-sensitive credential (Casdoor
       # client-secret, DB password) is unset (NIST IA-5 / OWASP ASVS
       # 6.2.2). Staging mirrors prod posture; creds arrive via the same

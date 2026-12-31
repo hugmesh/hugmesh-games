@@ -114,6 +114,11 @@ casdoor:
 # Lookups are constant-time hash hits against a cached snapshot;
 # the @Scheduled refresh ticks every 5 s by default.
 app:
+  # The per-address limit on sign-in, admin actions and asking to join counts the address our own
+  # proxies saw. Set this to how many proxies stand in front, each adding to X-Forwarded-For. Too
+  # low: everybody behind the outer proxy shares one limit. Too high: a caller can pick its address.
+  rate-limit:
+    proxies-in-front: ${APP_RATE_LIMIT_PROXIES_IN_FRONT:1}
   # People may ask for an account in the games' own Casdoor (decision 030). Turn it on ONLY where
   # casdoor.* above is the games realm: it creates accounts in whatever Casdoor that names.
   join-requests:
