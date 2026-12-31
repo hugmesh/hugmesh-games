@@ -77,6 +77,18 @@ public class AssetController {
         this.presignedReadTtl = Duration.ofSeconds(Math.max(60, presignedReadsTtlSec));
     }
 
+    /**
+     * What an exported game page needs: its inline start script, WebAssembly, and to be
+     * framed by the Play screen of the same site. The same policy the wasm-fragment tier
+     * sends for the built-in Godot games. Without it the gateway's default applies
+     * (script-src 'self', no framing) and the game never starts.
+     */
+    static final String GAME_PAGE_CSP = "default-src 'self'; "
+            + "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; "
+            + "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+            + "connect-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; "
+            + "frame-ancestors 'self'; base-uri 'self'; object-src 'none'";
+
     private static final Map<String, MediaType> MEDIA_TYPES = Map.ofEntries(
             Map.entry("html", MediaType.TEXT_HTML),
             Map.entry("js",   MediaType.valueOf("application/javascript")),
@@ -304,8 +316,11 @@ public class AssetController {
                 ? filenameForExt.substring(filenameForExt.lastIndexOf('.') + 1).toLowerCase()
                 : "";
         MediaType mediaType = MEDIA_TYPES.getOrDefault(ext, MediaType.APPLICATION_OCTET_STREAM);
-        return ResponseEntity.ok()
-                .contentType(mediaType)
-                .<Resource>body(resource);
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok().contentType(mediaType);
+        if (MediaType.TEXT_HTML.equals(mediaType)) {
+            ok.header("Content-Security-Policy", GAME_PAGE_CSP)
+              .header("X-Frame-Options", "SAMEORIGIN");
+        }
+        return ok.<Resource>body(resource);
     }
 }

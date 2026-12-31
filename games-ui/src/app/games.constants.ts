@@ -90,6 +90,18 @@ export function bundleUrl(
   return qs ? `${base}?${qs}` : base;
 }
 
+/**
+ * The page of one chapter of an uploaded game (RPG maker, visual novel maker, or a zip):
+ * the games BFF serves the version this launch was pinned to. `assetUrl` comes from the
+ * database, so only a plain relative path is accepted; anything else is null.
+ */
+export function uploadedChapterUrl(slug: string, launchUid: string, assetUrl: string | null): string | null {
+  const parts = (assetUrl ?? '').split('/');
+  if (parts.some((p) => !/^[\w.-]+$/.test(p) || /^\.+$/.test(p))) return null;
+  const uid = encodeURIComponent(launchUid);
+  return `/games/api/assets/levels/${encodeURIComponent(slug)}/${uid}/${parts.join('/')}?launch_uid=${uid}`;
+}
+
 /** The query a bundle's game-frame reads to join a session (see games/_shared/game-frame.js). */
 export interface SessionFrameParams {
   sessionId: string;
