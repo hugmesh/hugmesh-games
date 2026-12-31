@@ -1,0 +1,129 @@
+<section class="hg-page" data-testid="games-publish" aria-labelledby="games-publish-title">
+  <header class="hg-head">
+    <a class="hg-btn" [routerLink]="['./']" [relativeTo]="mount">Back to games</a>
+    <h1 id="games-publish-title">Publishing studio</h1>
+  </header>
+
+  @if (!allowed) {
+    <p class="hg-notice hg-notice--warning" role="alert" data-testid="games-publish-denied">
+      Making games needs the games publisher role. Ask an admin of this site for it.
+    </p>
+  } @else {
+    <section class="hg-panel" aria-labelledby="publish-make">
+      <h2 id="publish-make">Make a game</h2>
+      <div class="makers">
+        @for (m of makers; track m.id) {
+          <article class="maker">
+            <h3>{{ m.name }}</h3>
+            <p class="hg-muted">{{ m.text }}</p>
+            @if (served()[m.id]) {
+              <a class="hg-btn hg-btn--primary" [href]="'/' + m.remote + '/'" [attr.data-testid]="'games-maker-' + m.id">Open {{ m.name }}</a>
+            } @else if (served()[m.id] === false) {
+              <p class="hg-muted" [attr.data-testid]="'games-maker-off-' + m.id">Not installed on this site.</p>
+            }
+          </article>
+        }
+      </div>
+    </section>
+
+    @if (notice(); as n) {
+      <p class="hg-notice" [class.hg-notice--error]="n.error" [class.hg-notice--success]="!n.error"
+         [attr.role]="n.error ? 'alert' : 'status'" data-testid="games-publish-notice">{{ n.text }}</p>
+    }
+
+    @switch (state()) {
+      @case ('loading') {
+        <p class="hg-panel hg-muted" aria-busy="true">Loading your games…</p>
+      }
+      @case ('error') {
+        <hug-games-unreachable (retry)="load()"></hug-games-unreachable>
+      }
+      @case ('loaded') {
+        <section class="hg-panel" aria-labelledby="publish-mine">
+          <h2 id="publish-mine">{{ isAdmin ? 'Published games' : 'Your games' }}</h2>
+          @if (games().length) {
+            <ul class="rows">
+              @for (g of games(); track g.slug) {
+                <li [attr.data-testid]="'games-published-' + g.slug">
+                  <span class="name">{{ g.name }}</span>
+                  @if (g.game) {
+                    <a class="hg-btn" [routerLink]="['play', g.slug]" [relativeTo]="mount" [attr.aria-label]="'Play ' + g.name">Play</a>
+                  } @else {
+                    <span class="hg-muted">Not published yet</span>
+                  }
+                  @if (g.owned) {
+                    <button type="button" class="hg-btn" [attr.aria-pressed]="selected()?.slug === g.slug"
+                            [attr.aria-label]="'Moderators of ' + g.name" (click)="choose(g)">Moderators</button>
+                  }
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="hg-muted" data-testid="games-publish-none">
+              {{ isAdmin ? 'Nobody has published a game here yet.' : 'You have no games yet. A games admin assigns the games you may publish.' }}
+            </p>
+          }
+        </section>
+
+        @if (selected(); as g) {
+          <section class="hg-panel" aria-labelledby="publish-mods" data-testid="games-moderators">
+            <h2 id="publish-mods">Moderators of {{ g.name }}</h2>
+            @if (moderators().length) {
+              <ul class="rows">
+                @for (m of moderators(); track m.casdoorId) {
+                  <li>
+                    <span class="name">{{ m.casdoorId }}</span>
+                    <button type="button" class="hg-btn hg-btn--danger" [disabled]="busy()"
+                            [attr.aria-label]="'Remove ' + m.casdoorId" (click)="removeModerator(g, m.casdoorId)">Remove</button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="hg-muted">No moderators.</p>
+            }
+            <form class="form-row" (submit)="$event.preventDefault(); addModerator(g)">
+              <label for="publish-mod-input">Add a moderator</label>
+              <hug-games-user-picker inputId="publish-mod-input" testId="games-mod-input" valueField="subject" name="mod"
+                                     placeholder="name or user id" [(ngModel)]="newModerator"
+                                     (enterKey)="addModerator(g)"></hug-games-user-picker>
+              <button type="submit" class="hg-btn" [disabled]="busy()">Add</button>
+            </form>
+          </section>
+        }
+
+        @if (isAdmin) {
+          <section class="hg-panel" aria-labelledby="publish-allow">
+            <h2 id="publish-allow">Let someone publish a game</h2>
+            <p class="hg-muted">
+              They also need the games publisher role. The short name is the one they give their project in the maker.
+            </p>
+            <form class="fields" (submit)="$event.preventDefault(); allowPublisher()">
+              <div>
+                <label for="publish-allow-who">Person</label>
+                <hug-games-user-picker inputId="publish-allow-who" testId="games-allow-who" valueField="subject" name="who"
+                                       placeholder="name or user id" [(ngModel)]="newPublisher"></hug-games-user-picker>
+              </div>
+              <div>
+                <label for="publish-allow-game">Game's short name</label>
+                <input id="publish-allow-game" class="hg-input" name="game" placeholder="my-game" autocapitalize="off"
+                       [(ngModel)]="newPublisherGame" data-testid="games-allow-game" />
+              </div>
+              <button type="submit" class="hg-btn" [disabled]="busy()" data-testid="games-allow">Allow</button>
+            </form>
+          </section>
+        }
+
+        <section class="hg-panel" aria-labelledby="publish-upload">
+          <h2 id="publish-upload">Upload a finished game</h2>
+          <p class="hg-muted">For a game made outside the makers: a .zip web export with its manifest.json.</p>
+          <div class="form-row">
+            <input #zip type="file" accept=".zip" aria-labelledby="publish-upload" (change)="pick($event)" data-testid="games-upload-file" />
+            <button type="button" class="hg-btn" [disabled]="!file() || busy()" (click)="upload(zip)" data-testid="games-upload">
+              {{ busy() ? 'Working…' : 'Upload' }}
+            </button>
+          </div>
+        </section>
+      }
+    }
+  }
+</section>
