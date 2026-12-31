@@ -145,4 +145,16 @@ class WorldStateEventSupportTest {
         assertThat(files.indexOf(CHANGESET))
                 .isGreaterThan(files.indexOf("db/changelog/064-session-invites-and-watchers.xml"));
     }
+
+    @Test
+    void the066ChangesetCoversTheFourDeviceKindsForEveryGame() throws Exception {
+        String changeset = "db/changelog/066-input-device-event-support.xml";
+        assertThat(masterIncludes()).containsOnlyOnce(changeset);
+        assertThat(masterIncludes().indexOf(changeset)).isGreaterThan(masterIncludes().indexOf(CHANGESET));
+        String sql = resource(changeset).replaceAll("(?s)<!--.*?-->", "").replaceAll("\\s+", " ");
+        assertThat(sql)
+                .contains("FROM games g CROSS JOIN input_event_types t")
+                .contains("t.kind IN ('gamepad', 'keyboard', 'mouse', 'touch')")
+                .contains("ON CONFLICT (game_slug, event_kind, event_type) DO NOTHING");
+    }
 }

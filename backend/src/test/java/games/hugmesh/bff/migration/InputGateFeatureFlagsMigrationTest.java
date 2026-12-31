@@ -330,13 +330,37 @@ class InputGateFeatureFlagsMigrationTest {
 
     @Test
     void theSupportLookupReturnsOnlyEnabledTriples() {
-        assertThat(gates.enabledEvents("chess").block())
-                .isEqualTo(Set.of("control:move", "world:state"));
+        assertThat(relayOnly("chess")).isEqualTo(Set.of("control:move", "world:state"));
         db().sql("INSERT INTO game_event_support (game_slug, event_kind, event_type, direction, enabled) "
                         + "VALUES ('it-063-support', 'control', 'move', 'both', false), "
                         + "       ('it-063-support', 'world', 'state', 'both', true)")
                 .fetch().rowsUpdated().block();
         assertThat(gates.enabledEvents("it-063-support").block()).isEqualTo(Set.of("world:state"));
-        assertThat(gates.enabledEvents("tetris").block()).as("tetris has no rows on main").isEmpty();
+        assertThat(relayOnly("tetris")).as("tetris relays nothing").isEmpty();
+        assertThat(gates.enabledEvents("no-such-game-063").block()).isEmpty();
+    }
+
+    /** The slug's enabled triples without the device events 066 gives every game. */
+    private Set<String> relayOnly(String slug) {
+        return gates.enabledEvents(slug).block().stream()
+                .filter(e -> !e.matches("(gamepad|keyboard|mouse|touch):.*"))
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    /** hugmesh-games#15, step 2: changeset 066, plus any game a later changeset adds. */
+    @Test
+    void everySeededGameAcceptsEveryGamepadKeyboardMouseAndTouchEvent() {
+        List<String> missing = db().sql("SELECT g.slug || ' ' || t.kind || ':' || t.type AS m "
+                        + "FROM games g CROSS JOIN input_event_types t "
+                        + "LEFT JOIN game_event_support s ON s.game_slug = g.slug "
+                        + "AND s.event_kind = t.kind AND s.event_type = t.type AND s.enabled "
+                        + "WHERE t.kind IN ('gamepad', 'keyboard', 'mouse', 'touch') "
+                        + "AND g.slug NOT LIKE 'it-063-%' AND s.game_slug IS NULL ORDER BY 1")
+                .map(r -> r.get("m", String.class)).all().collectList().block();
+        assertThat(missing).as("device events gate 3 would refuse").isEmpty();
+        for (String slug : CLIENT_SLUGS) {
+            assertThat(gates.enabledEvents(slug).block()).as(slug)
+                    .contains("gamepad:axis", "keyboard:key_down", "mouse:motion", "touch:down");
+        }
     }
 }
