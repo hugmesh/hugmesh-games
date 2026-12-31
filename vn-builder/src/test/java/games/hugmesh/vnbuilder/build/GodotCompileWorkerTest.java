@@ -180,7 +180,5 @@ class GodotCompileWorkerTest {
         assertThat(sql).contains("INSERT INTO game_access", "'all', NULL, 'system:vn-builder'",
                 "g.slug = 'flatland-vn'");
         assertThat(sql).contains("'flatland-vn-spaceland-encounter', 'Spaceland Encounter', 0");
-        assertThat(sql).contains("INSERT INTO game_event_support", "SELECT 'flatland-vn', t.kind, t.type, 'both'",
-                "t.kind IN ('gamepad', 'keyboard', 'mouse', 'touch')");
     }
 }

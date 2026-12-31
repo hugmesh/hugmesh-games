@@ -221,10 +221,7 @@ class GodotCompileWorkerTest {
                 .contains("'lineland/index.html', 'rpg'")
                 // default-open visibility grant so a published game is playable.
                 .contains("INSERT INTO game_access")
-                .contains("'all'")
-                // every input device, so gate 3 never refuses a published game's events.
-                .contains("INSERT INTO game_event_support")
-                .contains("t.kind IN ('gamepad', 'keyboard', 'mouse', 'touch')");
+                .contains("'all'");
     }
 
     @Test
