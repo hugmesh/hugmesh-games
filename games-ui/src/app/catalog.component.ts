@@ -18,7 +18,7 @@ import {
   mountRoute,
 } from './games.constants';
 import { GamesForbiddenComponent, GamesUnreachableComponent } from './status-panels.component';
-import { canLetPlayersIn, canPublishGames, isGamesAdminSession, sessionRoles } from './session-roles';
+import { canPublishGames, isGamesAdminSession, sessionRoles } from './session-roles';
 import { InviteListComponent } from './play-together.component';
 
 /** How a catalog row can be played on THIS deployment. */
@@ -105,7 +105,6 @@ export class GamesCatalogComponent implements OnInit {
   readonly mount = mountRoute(this.route);
   readonly newTabReason = NEW_TAB_REASON;
   readonly canPublish = canPublishGames(sessionRoles());
-  readonly canLetIn = canLetPlayersIn(sessionRoles());
   readonly skeleton = [0, 1, 2, 3, 4, 5];
 
   readonly state = signal<CatalogState>('loading');

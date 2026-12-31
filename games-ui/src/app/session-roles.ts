@@ -41,11 +41,6 @@ export function canPublishGames(roles: readonly string[]): boolean {
   return roles.includes('games_publisher') || roles.includes('games_admin');
 }
 
-/** Who may let people in to the games realm: games mods and games admins (BFF decision 030). */
-export function canLetPlayersIn(roles: readonly string[]): boolean {
-  return roles.includes('games_mod') || roles.includes('games_admin');
-}
-
 function safeLocalStorage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;

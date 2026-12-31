@@ -8,13 +8,12 @@ export const ADMIN_TABS: readonly { path: string; label: string; testid: string 
   { path: 'sessions', label: 'Live sessions', testid: 'games-admin-tab-sessions' },
   { path: 'logs', label: 'Session logs', testid: 'games-admin-tab-logs' },
   { path: 'access', label: 'Access', testid: 'games-admin-tab-access' },
-  { path: 'join-requests', label: 'People waiting', testid: 'games-admin-tab-join-requests' },
   { path: 'settings', label: 'Settings', testid: 'games-admin-tab-settings' },
 ];
 
 /**
  * A0 — the games admin shell (host mount /games/admin behind gamesAdminGuard):
- * title, tab bar of relative child links, and the outlet the admin
+ * title, tab bar of relative child links, and the outlet the five admin
  * screens render into. The shared forbidden / unreachable panels are rendered
  * by each screen (they own the call that failed).
  */
