@@ -657,9 +657,7 @@
 						"include": [
 							"**/*.spec.ts",
 							"../projects/games-rpg-maker/src/app/rpg-maker-remote.component.spec.ts",
-							"../projects/publisher/src/app/publisher-remote.component.spec.ts",
-							"../projects/mod/src/app/mod-remote.component.spec.ts",
-							"../projects/registration/src/app/registration-remote.component.spec.ts"
+							"../projects/publisher/src/app/publisher-remote.component.spec.ts"
 						],
 						"assets": [
 							{

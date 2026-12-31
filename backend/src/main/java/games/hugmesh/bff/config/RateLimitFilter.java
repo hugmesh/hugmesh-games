@@ -94,7 +94,6 @@ public class RateLimitFilter implements WebFilter {
     private static final String[] LIMITED_PREFIXES = {
             "/api/auth/",
             "/api/admin/actions/",
-            "/api/join-requests",
     };
 
     /** key = remote-IP + "|" + path-prefix → bucket. */
@@ -230,9 +229,7 @@ public class RateLimitFilter implements WebFilter {
         return exchange.getResponse().setComplete();
     }
 
-    static String matchedPrefix(String path) {
-        // Only asks whether the form is open; the moderator console reads it on every refresh.
-        if (path.equals("/api/join-requests/status")) return null;
+    private static String matchedPrefix(String path) {
         for (String p : LIMITED_PREFIXES) {
             if (path.startsWith(p)) return p;
         }

@@ -1,63 +1,84 @@
 import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-
-/** This page shows its own message, so the host's general error pop-up stays away. */
-const SILENT = { headers: { 'X-Notify': 'silent' } };
+import { Router } from '@angular/router';
 
 /**
- * Ask for a games account (decision 030). The BFF creates the account blocked; a games mod
- * or admin lets it in from the moderator console, and only then does signing in work.
+ * Federated registration UI — entry point for new users signing up
+ * via an external OAuth provider (GitHub today; the same surface
+ * accommodates Google / OIDC providers Casdoor exposes).
+ *
+ * <p>Flow:
+ *
+ * <ol>
+ *   <li>User lands at <code>/registration</code> via the host shell.</li>
+ *   <li>Clicks "Continue with GitHub" — redirects through Casdoor's
+ *       authorization endpoint with {@code provider=github}.</li>
+ *   <li>Casdoor lands back at /login/oauth2/code/casdoor with an
+ *       access_token + the user's external identityProvider claims.</li>
+ *   <li>This component's resumed-load handler POSTs
+ *       {githubAccessToken, hugmeshUsername} to
+ *       <code>/api/registration/github-org-admin/evaluate</code>
+ *       (hugmesh-actions service, proxied by the gateway).</li>
+ *   <li>On 200 → navigate to the catalog. On 403 → render the
+ *       "no HugMesh org admin" message in-page (the user is
+ *       still registered as a regular player; only the admin
+ *       auto-grant was denied).</li>
+ * </ol>
+ *
+ * <p>Why HttpClient + Router are injected directly: the host's
+ * AuthService is in the host bundle and is NOT shared via the
+ * federation manifest. HttpClient + Router ARE shared
+ * (`shareAll({singleton: true})` in federation.config.js) so the
+ * authenticated session the host already established here.
  */
 @Component({
   selector: 'app-registration-remote',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [CommonModule],
   template: `
     <div class="reg-page">
       <div class="reg-card">
-        <h1>HugMesh <span>Games</span></h1>
-        @switch (status()) {
-          @case ('loading') { <p class="info">Loading…</p> }
-          @case ('closed') {
-            <p class="subtitle" role="status">This portal does not take requests to join. Ask its admin for an account.</p>
-          }
-          @case ('sent') {
-            <p class="success" role="status">Your request is in. A moderator will look at it.</p>
-            <p class="subtitle">Once you are let in, sign in with the username and password you just chose.</p>
-          }
-          @default {
-            <p class="subtitle">Ask to join. A moderator lets you in before you can sign in.</p>
-            <form [formGroup]="form" (ngSubmit)="submit()">
-              <label>Username
-                <input formControlName="username" autocomplete="username" maxlength="39"
-                       aria-describedby="username-help">
-              </label>
-              <small id="username-help" class="hint">3 to 39 letters, digits, - or _</small>
-              <label>Name others see
-                <input formControlName="displayName" autocomplete="nickname" maxlength="60">
-              </label>
-              <label>Password
-                <input formControlName="password" type="password" autocomplete="new-password" maxlength="128"
-                       aria-describedby="password-help">
-              </label>
-              <small id="password-help" class="hint">At least 10 characters</small>
-              <label>Message to the moderators (optional)
-                <textarea formControlName="message" rows="3" maxlength="500"></textarea>
-              </label>
-              <p class="error" role="alert">{{ errorMessage() }}</p>
-              <button class="provider-btn" type="submit" [disabled]="form.invalid || status() === 'sending'">
-                {{ status() === 'sending' ? 'Sending…' : 'Ask to join' }}
-              </button>
-            </form>
-          }
+        <h1>HugMesh <span>Sign up</span></h1>
+        <p class="subtitle">Register for the portal with an existing
+          provider account — we read your basic profile, never the
+          private bits.</p>
+
+        @if (status() === 'idle') {
+          <button class="provider-btn"
+                  type="button"
+                  (click)="continueWithGitHub()">
+            <span aria-hidden="true">⌘</span>
+            Continue with GitHub
+          </button>
+          <p class="hint">
+            If you administer a repo in any HugMesh GitHub
+            organisation you'll be auto-granted admin in
+            hugmesh.net — otherwise you'll land as a regular
+            player with no extra fuss.
+          </p>
         }
-        <p class="hint"><a routerLink="/login">Back to sign in</a></p>
+        @else if (status() === 'evaluating') {
+          <p class="info">Checking your GitHub org membership…</p>
+        }
+        @else if (status() === 'granted') {
+          <p class="success">Welcome — you've been granted admin access.</p>
+        }
+        @else if (status() === 'denied') {
+          <p class="info">You're registered. No HugMesh admin
+            permissions detected — that's fine, you can play
+            everything as a regular user.</p>
+          <button class="provider-btn"
+                  type="button"
+                  (click)="goToCatalog()">Continue to catalog</button>
+        }
+        @else if (status() === 'error') {
+          <p class="error">{{ errorMessage() }}</p>
+        }
       </div>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: block; min-height: 100vh; background: #0a0a12; }
     .reg-page {
@@ -89,57 +110,64 @@ const SILENT = { headers: { 'X-Notify': 'silent' } };
       transition: background .2s, transform .1s;
     }
     .provider-btn:hover { background: #8b5cff; }
-    form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
-    label { color: #a8acc4; font-size: 0.85rem; }
-    input, textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px;
-                      background: rgba(255,255,255,0.04); border: 1px solid #3a3a5a; border-radius: 8px;
-                      padding: 12px 14px; color: #e8e8f0; font: inherit; }
-    input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid #b388ff; outline-offset: 2px; }
-    form small.hint { margin: -10px 0 0; }
-    .provider-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-    a { color: #b388ff; }
     .info    { color: #b388ff; }
     .success { color: #4caf50; font-weight: 600; }
     .error   { color: #ff6b6b; }
   `],
 })
 export class RegistrationRemoteComponent {
-  private readonly http = inject(HttpClient);
 
-  readonly status = signal<'loading' | 'closed' | 'open' | 'sending' | 'sent'>('loading');
-  readonly errorMessage = signal('');
+  private http   = inject(HttpClient);
+  private router = inject(Router);
 
-  readonly form = new FormGroup({
-    username: new FormControl('', { nonNullable: true, validators: [
-      Validators.required, Validators.pattern(/^[A-Za-z0-9][A-Za-z0-9_-]{2,38}$/)] }),
-    displayName: new FormControl('', { nonNullable: true, validators: [
-      Validators.required, Validators.pattern(/\S/), Validators.maxLength(60)] }),
-    password: new FormControl('', { nonNullable: true, validators: [
-      Validators.required, Validators.minLength(10), Validators.maxLength(128)] }),
-    message: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(500)] }),
-  });
+  /** Finite-state for the page. Bound directly into the template. */
+  readonly status = signal<'idle' | 'evaluating' | 'granted' | 'denied' | 'error'>('idle');
+  readonly errorMessage = signal<string>('');
 
   constructor() {
-    this.http.get<{ open: boolean }>('/api/join-requests/status', SILENT).subscribe({
-      next: r => this.status.set(r.open ? 'open' : 'closed'),
-      error: () => this.status.set('closed'),
-    });
+    // On reload, if we have a fragment / query carrying the external
+    // OAuth callback shape, resume the evaluate step.
+    const params = new URLSearchParams(window.location.search);
+    const accessToken = params.get('access_token');
+    const username    = params.get('username');
+    if (accessToken && username) {
+      this.evaluateGitHubAdmin(accessToken, username);
+    }
   }
 
-  submit(): void {
-    if (this.form.invalid || this.status() !== 'open') return;
-    this.status.set('sending');
-    this.errorMessage.set('');
-    this.http.post('/api/join-requests', this.form.getRawValue(), SILENT).subscribe({
-      next: () => { this.form.reset(); this.status.set('sent'); },
-      error: err => {
-        this.status.set('open');
-        this.errorMessage.set(
-          err?.status === 409 ? 'That username is taken. Please choose another.'
-          : err?.status === 429 ? 'Too many tries. Please wait a minute.'
-          : err?.status === 503 ? 'Too many people are waiting already. Please try again later.'
-          : 'Your request could not be sent. Please try again.');
-      },
-    });
+  continueWithGitHub(): void {
+    // The Casdoor instance fronting this stack proxies the GitHub
+    // OAuth flow. After the user grants access on GitHub, Casdoor
+    // lands them back at /registration with the access_token +
+    // username in the query string. The exact authorization URL is
+    // a Casdoor admin-config detail — keep the redirect in one
+    // place so a Casdoor flip doesn't touch the component.
+    const redirect = encodeURIComponent(`${window.location.origin}/registration`);
+    window.location.href =
+      `/api/auth/oauth-redirect?provider=github&redirect=${redirect}`;
+  }
+
+  goToCatalog(): void {
+    this.router.navigateByUrl('/');
+  }
+
+  private evaluateGitHubAdmin(githubAccessToken: string, hugmeshUsername: string): void {
+    this.status.set('evaluating');
+    this.http
+      .post<{ memberId: string }>(
+        '/api/registration/github-org-admin/evaluate',
+        { githubAccessToken, hugmeshUsername })
+      .subscribe({
+        next: () => this.status.set('granted'),
+        error: (err) => {
+          if (err?.status === 403) {
+            this.status.set('denied');
+          } else {
+            this.errorMessage.set(
+              `Registration evaluation failed: ${err?.message ?? 'unknown error'}`);
+            this.status.set('error');
+          }
+        },
+      });
   }
 }

@@ -117,7 +117,6 @@ Migrations 001–017 predate federation. 012 renamed `games` to `levels` and cre
 - `063-input-gate-feature-flags.xml` — the `games.features` default and backfill for the input gates (see below).
 - `065-world-state-event-support.xml` — `world/state` rows for the five board games that lacked one.
 - `067-input-device-event-support.xml` — every gamepad, keyboard, mouse and touch event for every game that had not declared its own list.
-- `068-join-requests.xml` — the `join_requests` queue: people asking for an account in the games Casdoor, and who decided ([decision 030](../decisions/030-letting-players-in.md)). It holds no password.
 
 The catalog now spans **20 games**: 6 Godot (three-wizards, dodecahedron, the `chess-godot` and `connect-four-godot` variants from 053 and 055, the `shadows-of-the-net` XR room from 056, and `character-forge` from 062) and 14 web-native. The count comes from the `INSERT INTO games` statements in 012, 017, 044–048, 053, 055, 056 and 062. The `realtime_matches` work (049) adds engines and a match surface, not a launchable catalog title.
 
@@ -173,7 +172,6 @@ Intake stays in the public schema:
 | Table | Purpose |
 |---|---|
 | `producer_contacts` | Submission ledger for producer and mod applications from the `producer-registration` federated remote (`POST /api/producer-contacts`). One row per application. An admin moves `status` from PENDING to APPROVED or REJECTED. |
-| `join_requests` | One row per request to join: username, name, message, Casdoor id, `PENDING` / `APPROVED` / `REFUSED`, and who decided when. |
 
 **Not built:** the decision endpoint records the status, the reviewer and the notes, and nothing else. No BFF code writes a row into `accounts.producers` or `accounts.mods`, and none grants a Casdoor role on approval. Those two steps happen outside this code today.
 
