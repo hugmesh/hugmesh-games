@@ -114,6 +114,11 @@ casdoor:
 # Lookups are constant-time hash hits against a cached snapshot;
 # the @Scheduled refresh ticks every 5 s by default.
 app:
+  # People may ask for an account in the games' own Casdoor (decision 030). Turn it on ONLY where
+  # casdoor.* above is the games realm: it creates accounts in whatever Casdoor that names.
+  join-requests:
+    enabled: ${APP_JOIN_REQUESTS_ENABLED:false}
+    max-pending: ${APP_JOIN_REQUESTS_MAX_PENDING:200}
   revocation:
     enabled: ${APP_REVOCATION_ENABLED:true}
     refresh-interval-ms: ${APP_REVOCATION_REFRESH_MS:5000}

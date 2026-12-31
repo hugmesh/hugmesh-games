@@ -278,6 +278,12 @@ Per-game moderator actions. Casdoor's `mod` role grants the capability; `mod_gam
 | `GET` | `/api/mod/scopes` | Caller's active mod scopes. |
 | `POST` | `/api/mod/sessions/{id}/stop` | Force-close a session; *403* if mod isn't scoped to the session's game. |
 | `POST` | `/api/mod/sessions/{id}/kick` | `{targetCasdoorId, reason}`. Stamps `left_at` on the target's session_members row. |
+| `GET` | `/api/mod/join-requests` | People waiting to be let in, oldest first. No scope row needed. |
+| `GET` | `/api/mod/join-requests/decided` | The last 50 decisions. |
+| `POST` | `/api/mod/join-requests/{id}/let-in` | Unblocks the waiting account. *409* if already decided, *502* if Casdoor did not answer. |
+| `POST` | `/api/mod/join-requests/{id}/refuse` | Deletes the waiting account and frees the username. |
+| `POST` | `/api/join-requests` | Public. `{username, displayName, password, message?}`. *202*; *409* if the name is taken or reserved, *503* if the queue is full, *404* where the portal takes no requests. |
+| `GET` | `/api/join-requests/status` | Public. `{open: true\|false}`. |
 
 ### `PublisherController` — `/api/publisher/*` (`ROLE_PUBLISHER` or `ROLE_GAMES_ADMIN`)
 

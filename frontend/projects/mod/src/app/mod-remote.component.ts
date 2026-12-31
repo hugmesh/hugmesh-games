@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
@@ -33,6 +33,20 @@ interface GameSession {
   members: SessionMember[];
 }
 
+/** This page shows its own message, so the host's general error pop-up stays away. */
+const SILENT = { headers: { 'X-Notify': 'silent' } };
+
+interface JoinRequest {
+  id: number;
+  username: string;
+  displayName: string;
+  message: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REFUSED';
+  requestedAt: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+}
+
 /**
  * Federated moderator shell. Loaded by the host's `/mod` route via
  *
@@ -63,6 +77,44 @@ interface GameSession {
 
       @if (errorMessage) {
         <p class="error-banner">{{ errorMessage }}</p>
+      }
+
+      @if (joinOpen()) {
+        <section class="scopes-card" aria-labelledby="waiting-title">
+          <h2 id="waiting-title">People waiting to be let in ({{ waiting().length }})</h2>
+          <p class="join-note" role="status">{{ joinNote() }}</p>
+          @if (joinFailed()) {
+            <p class="error-banner" role="alert">The list could not be loaded. Use Refresh to try again.</p>
+          } @else {
+            <ul class="join-list">
+              @for (r of waiting(); track r.id) {
+                <li>
+                  <div class="join-who">
+                    <strong>{{ r.displayName }}</strong> <code>{{ r.username }}</code>
+                    <span class="muted">asked {{ r.requestedAt | date:'medium' }}</span>
+                    @if (r.message) { <p class="join-message">{{ r.message }}</p> }
+                  </div>
+                  <button class="btn" type="button" [disabled]="deciding() !== null" (click)="decide(r, 'let-in')"
+                          [attr.aria-label]="'Let ' + r.username + ' in'">Let in</button>
+                  <button class="stop-btn" type="button" [disabled]="deciding() !== null" (click)="decide(r, 'refuse')"
+                          [attr.aria-label]="'Refuse ' + r.username">Refuse</button>
+                </li>
+              } @empty { <li class="muted">Nobody is waiting.</li> }
+            </ul>
+          }
+          @if (decided().length) {
+            <details>
+              <summary>Latest decisions</summary>
+              <ul class="join-list">
+                @for (r of decided(); track r.id) {
+                  <li><code>{{ r.username }}</code>
+                    {{ r.status === 'APPROVED' ? 'let in' : 'refused' }}
+                    by {{ r.decidedByName || 'unknown' }}, {{ r.decidedAt | date:'medium' }}</li>
+                }
+              </ul>
+            </details>
+          }
+        </section>
       }
 
       <section class="scopes-card">
@@ -136,7 +188,13 @@ interface GameSession {
     .mod-page { padding: 1.5rem; }
     .mod-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
     .mod-title { margin: 0; font-size: 1.4rem; }
-    .scopes-card, .sessions-card { background: #fff8e8; border: 1px solid #d4b67a; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+    .scopes-card, .sessions-card { background: #fff8e8; color: #2e2616; border: 1px solid #d4b67a; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+    .join-list { list-style: none; padding-left: 0; }
+    .join-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid #e8d4a8; }
+    .join-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+    .join-message { flex-basis: 100%; margin: 0.25rem 0 0; white-space: pre-line; }
+    .join-note:empty { display: none; }
+    .btn:disabled, .stop-btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .scope-list { list-style: none; padding-left: 0; }
     .scope-list li { padding: 0.25rem 0; }
     .sessions-table { width: 100%; border-collapse: collapse; }
@@ -145,7 +203,7 @@ interface GameSession {
     .kick-btn, .stop-btn, .btn { padding: 0.3rem 0.7rem; border-radius: 4px; border: 1px solid #b88c45; background: #faecc7; cursor: pointer; }
     .kick-btn:hover, .stop-btn:hover, .btn:hover { background: #f3dcb0; }
     .stop-btn { color: #8b1f1f; border-color: #c08080; }
-    .muted { color: #8b7958; font-style: italic; }
+    .muted { color: #6b5b3e; font-style: italic; }
     .error-banner { background: #f9d5d5; color: #8b1f1f; padding: 0.6rem 1rem; border-radius: 4px; margin-bottom: 1rem; }
   `],
 })
@@ -155,12 +213,22 @@ export class ModRemoteComponent implements OnInit {
   sessions$: Observable<GameSession[]> = of([]);
   errorMessage = '';
 
+  readonly joinOpen = signal(false);
+  readonly joinFailed = signal(false);
+  readonly joinNote = signal('');
+  readonly waiting = signal<JoinRequest[]>([]);
+  readonly decided = signal<JoinRequest[]>([]);
+  /** The request whose decision is on its way; one at a time. */
+  readonly deciding = signal<number | null>(null);
+
   ngOnInit(): void {
     this.refresh();
   }
 
   refresh(): void {
     this.errorMessage = '';
+    this.joinNote.set('');
+    this.loadJoinRequests();
     this.scopes$ = this.http.get<ModGameScope[]>('/api/mod/scopes').pipe(
       catchError(err => {
         this.errorMessage = err?.status === 403
@@ -175,6 +243,44 @@ export class ModRemoteComponent implements OnInit {
     this.sessions$ = this.http.get<GameSession[]>('/api/sessions').pipe(
       catchError(() => of([]))
     );
+  }
+
+  private loadJoinRequests(): void {
+    this.http.get<{ open: boolean }>('/api/join-requests/status', SILENT).subscribe({
+      next: r => {
+        this.joinOpen.set(r.open);
+        if (!r.open) return;
+        this.http.get<JoinRequest[]>('/api/mod/join-requests', SILENT).subscribe({
+          next: rows => { this.waiting.set(rows); this.joinFailed.set(false); },
+          error: () => this.joinFailed.set(true),
+        });
+        this.http.get<JoinRequest[]>('/api/mod/join-requests/decided', SILENT).subscribe({
+          next: rows => this.decided.set(rows),
+          error: () => this.decided.set([]),
+        });
+      },
+      error: () => { this.joinOpen.set(true); this.joinFailed.set(true); },
+    });
+  }
+
+  decide(r: JoinRequest, action: 'let-in' | 'refuse'): void {
+    if (this.deciding() !== null) return;
+    if (action === 'refuse' && !confirm(`Refuse ${r.username}? Their waiting account is deleted.`)) return;
+    this.deciding.set(r.id);
+    this.http.post(`/api/mod/join-requests/${r.id}/${action}`, {}, SILENT).subscribe({
+      next: () => {
+        this.joinNote.set(action === 'let-in' ? `${r.username} can sign in now.` : `${r.username} was refused.`);
+        this.deciding.set(null);
+        this.loadJoinRequests();
+      },
+      error: err => {
+        this.joinNote.set(err?.status === 409
+          ? `${r.username}: somebody has already decided this, or the account was changed in Casdoor.`
+          : `${r.username}: that did not work. Please try again.`);
+        this.deciding.set(null);
+        this.loadJoinRequests();
+      },
+    });
   }
 
   stop(sessionId: string): void {
