@@ -6,6 +6,9 @@
       @if (canPublish) {
         <a [routerLink]="['publish']" [relativeTo]="mount" data-testid="games-publish-link">Make games</a>
       }
+      @if (canLetIn) {
+        <a [routerLink]="['join-requests']" [relativeTo]="mount" data-testid="games-join-requests-link">People waiting</a>
+      }
       <a [routerLink]="['friends']" [relativeTo]="mount" data-testid="games-friends-link">Friends</a>
     </nav>
   </header>

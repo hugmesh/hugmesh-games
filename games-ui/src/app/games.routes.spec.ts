@@ -10,6 +10,7 @@ import { GamesCatalogComponent } from './catalog.component';
 import { GamePlayComponent } from './play.component';
 import { FriendsComponent } from './friends.component';
 import { PublishComponent } from './publish.component';
+import { JoinRequestsComponent } from './join-requests.component';
 import { GamesAdminShellComponent } from './admin-shell.component';
 import { NEW_TAB_SLUGS, WEB_NATIVE_SLUGS, bundleUrl } from './games.constants';
 
@@ -24,14 +25,15 @@ class HostStub {}
  */
 describe('exposed route constants', () => {
   it('GAMES_ROUTES mounts the catalog at "", play at "play/:slug", Friends at "friends" and the studio at "publish"', () => {
-    expect(GAMES_ROUTES.map((r) => r.path)).toEqual(['', 'play/:slug', 'friends', 'publish']);
+    expect(GAMES_ROUTES.map((r) => r.path)).toEqual(['', 'play/:slug', 'friends', 'publish', 'join-requests']);
     expect(GAMES_ROUTES[0].component).toBe(GamesCatalogComponent);
     expect(GAMES_ROUTES[1].component).toBe(GamePlayComponent);
     expect(GAMES_ROUTES[2].component).toBe(FriendsComponent);
     expect(GAMES_ROUTES[3].component).toBe(PublishComponent);
+    expect(GAMES_ROUTES[4].component).toBe(JoinRequestsComponent);
   });
 
-  it('GAMES_ADMIN_ROUTES is one shell with the five admin children', () => {
+  it('GAMES_ADMIN_ROUTES is one shell with the admin children', () => {
     expect(GAMES_ADMIN_ROUTES.length).toBe(1);
     expect(GAMES_ADMIN_ROUTES[0].component).toBe(GamesAdminShellComponent);
     expect(GAMES_ADMIN_ROUTES[0].children!.map((r) => r.path)).toEqual([
@@ -40,6 +42,7 @@ describe('exposed route constants', () => {
       'sessions/:id',
       'logs',
       'access',
+      'join-requests',
       'settings',
     ]);
   });
@@ -102,7 +105,7 @@ describe('links under a host-like mount', () => {
     const hrefs = Array.from(fixture.nativeElement.querySelectorAll('[data-testid^="games-admin-tab-"]')).map(
       (a) => (a as HTMLAnchorElement).getAttribute('href'),
     );
-    expect(hrefs).toEqual(['/games/admin', '/games/admin/sessions', '/games/admin/logs', '/games/admin/access', '/games/admin/settings']);
+    expect(hrefs).toEqual(['/games/admin', '/games/admin/sessions', '/games/admin/logs', '/games/admin/access', '/games/admin/join-requests', '/games/admin/settings']);
     expect(location.path()).toBe('/games/admin/settings');
     const overview = fixture.nativeElement.querySelector('[data-testid="games-admin-tab-overview"]') as HTMLElement;
     const settings = fixture.nativeElement.querySelector('[data-testid="games-admin-tab-settings"]') as HTMLElement;

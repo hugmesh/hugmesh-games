@@ -4,6 +4,7 @@ import { GamesAdminOverviewComponent } from './admin-overview.component';
 import { GamesAdminLiveComponent } from './admin-live.component';
 import { GamesAdminLogsComponent } from './admin-logs.component';
 import { GamesAdminAccessComponent } from './admin-access.component';
+import { JoinRequestsComponent } from './join-requests.component';
 import { GamesAdminSettingsComponent } from './admin-settings.component';
 
 /**
@@ -24,6 +25,7 @@ export const GAMES_ADMIN_ROUTES: Routes = [
       { path: 'sessions/:id', component: GamesAdminLiveComponent },
       { path: 'logs', component: GamesAdminLogsComponent },
       { path: 'access', component: GamesAdminAccessComponent },
+      { path: 'join-requests', component: JoinRequestsComponent },
       { path: 'settings', component: GamesAdminSettingsComponent },
     ],
   },
