@@ -222,6 +222,16 @@ public class GodotCompileWorker {
            .append(project.getSlug())
            .append("' AND NOT EXISTS (SELECT 1 FROM game_access ga WHERE ga.game_id = g.id ")
            .append("AND ga.scope = 'all' AND ga.scope_value IS NULL);\n");
+        // Every input device, as changelog 067 gives the built-in games (hugmesh-games#15): with
+        // app.input.gate3-enabled on, a game without rows gets every such event refused. A game
+        // that already has a list keeps it, so publishing again never undoes an admin's change.
+        sql.append("INSERT INTO game_event_support (game_slug, event_kind, event_type, direction) ")
+           .append("SELECT '").append(project.getSlug()).append("', t.kind, t.type, 'both' ")
+           .append("FROM input_event_types t WHERE t.kind IN ('gamepad', 'keyboard', 'mouse', 'touch') ")
+           .append("AND NOT EXISTS (SELECT 1 FROM game_event_support s WHERE s.game_slug = '")
+           .append(project.getSlug())
+           .append("' AND s.event_kind IN ('gamepad', 'keyboard', 'mouse', 'touch')) ")
+           .append("ON CONFLICT (game_slug, event_kind, event_type) DO NOTHING;\n");
         Files.writeString(stage.resolve("register.sql"), sql.toString(), StandardCharsets.UTF_8);
 
         // Pack the staged tree into a zip in memory. NOTE (heap): the whole staged

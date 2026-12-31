@@ -363,4 +363,35 @@ class InputGateFeatureFlagsMigrationTest {
                     .contains("gamepad:axis", "keyboard:key_down", "mouse:motion", "touch:down");
         }
     }
+
+    /**
+     * The statement both makers' GodotCompileWorker writes into register.sql (hugmesh-games#15): the
+     * upload policy accepts it, it gives the game the same events as 067, and publishing again leaves
+     * a device event an admin switched off as it is. Keep the text the same as in the two workers.
+     */
+    @Test
+    void aGamePublishedFromAMakerAcceptsEveryDeviceEvent() {
+        String slug = "it-063-maker";
+        insertGame(slug, "{}");
+        String sql = "INSERT INTO game_event_support (game_slug, event_kind, event_type, direction) "
+                + "SELECT '" + slug + "', t.kind, t.type, 'both' "
+                + "FROM input_event_types t WHERE t.kind IN ('gamepad', 'keyboard', 'mouse', 'touch') "
+                + "AND NOT EXISTS (SELECT 1 FROM game_event_support s WHERE s.game_slug = '" + slug
+                + "' AND s.event_kind IN ('gamepad', 'keyboard', 'mouse', 'touch')) "
+                + "ON CONFLICT (game_slug, event_kind, event_type) DO NOTHING;\n";
+        List<String> vetted = games.hugmesh.bff.upload.RegisterSqlPolicy.vet(sql);
+        assertThat(vetted).hasSize(1);
+
+        db().sql(vetted.get(0)).fetch().rowsUpdated().block();
+        Set<String> events = gates.enabledEvents(slug).block();
+        assertThat(events).isEqualTo(gates.enabledEvents("chess").block().stream()
+                .filter(e -> e.matches("(gamepad|keyboard|mouse|touch):.*"))
+                .collect(java.util.stream.Collectors.toSet()));
+        assertThat(events).contains("gamepad:axis", "touch:down");
+
+        db().sql("UPDATE game_event_support SET enabled = false WHERE game_slug = '" + slug
+                + "' AND event_kind = 'gamepad' AND event_type = 'axis'").fetch().rowsUpdated().block();
+        db().sql(vetted.get(0)).fetch().rowsUpdated().block();
+        assertThat(gates.enabledEvents(slug).block()).doesNotContain("gamepad:axis").contains("touch:down");
+    }
 }
