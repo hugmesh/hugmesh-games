@@ -10,10 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
-import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 
 import java.util.Map;
@@ -101,7 +98,6 @@ public class CasdoorAuthController {
                 .bodyValue(form)
                 .retrieve()
                 .bodyToMono(Map.class)
-                .onErrorMap(WebClientResponseException.class, CasdoorAuthController::notLetIn)
                 .map(m -> (Map<String, Object>) m)
                 // Side-effect: prime the user directory's name → id
                 // cache from the JWT we just minted. The friends graph
@@ -110,14 +106,6 @@ public class CasdoorAuthController {
                 // never logged in would 404 (Casdoor's get-user API
                 // is admin-only and refuses our app credentials).
                 .doOnNext(this::cacheLoginFromTokenResponse);
-    }
-
-    /** A blocked account has not been let in yet, or was blocked since. Every other error stays as it was. */
-    private static Throwable notLetIn(WebClientResponseException e) {
-        return e.getResponseBodyAsString().contains("forbidden to sign in")
-                ? new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "This account cannot sign in yet. A moderator has to let it in.")
-                : e;
     }
 
     /**

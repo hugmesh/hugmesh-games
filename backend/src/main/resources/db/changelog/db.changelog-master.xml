@@ -87,5 +87,4 @@
     <include file="db/changelog/065-world-state-event-support.xml" relativeToChangelogFile="false"/>
     <include file="db/changelog/066-advance-games-id-seq-again.xml" relativeToChangelogFile="false"/>
     <include file="db/changelog/067-input-device-event-support.xml" relativeToChangelogFile="false"/>
-    <include file="db/changelog/068-join-requests.xml" relativeToChangelogFile="false"/>
 </databaseChangeLog>

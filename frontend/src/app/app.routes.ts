@@ -48,7 +48,6 @@ export const routes: Routes = [
   { path: 'friends', component: FriendsComponent, canActivate: [authGuard], title: 'Friends — HugMesh Games' },
   { path: 'sessions/log', component: SessionLogPageComponent, canActivate: [authGuard], title: 'Session log — HugMesh Games' },
   { path: 'login', loadComponent: () => loadRemote('login', './LoginComponent', 'LoginRemoteComponent'), title: 'Sign in — HugMesh Games' },
-  { path: 'registration', loadComponent: () => loadRemote('registration', './RegistrationComponent', 'RegistrationRemoteComponent'), title: 'Ask to join — HugMesh Games' },
   { path: 'about', component: AboutComponent, title: 'About — HugMesh Games' },
   { path: 'banned', component: BannedPageComponent, title: 'Account suspended — HugMesh Games' },
   { path: 'admin', loadComponent: () => loadRemote('admin', './AdminShell', 'AdminRemoteComponent'), canActivate: [authGuard], title: 'Admin — HugMesh Games' },
