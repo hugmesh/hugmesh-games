@@ -5,7 +5,8 @@
 # Mounted by the host at /games (gamesGuard) and /games/admin
 # (gamesAdminGuard); talks only to the games BFF at /games/api/** (route
 # `games-bff`). Angular CLI 22 requires Node >= 24.15.
-FROM node:24-alpine AS build
+# The output is plain web files, so build once on the runner's own CPU, not per platform.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
