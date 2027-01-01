@@ -156,18 +156,6 @@ export interface GameAccessRule {
   grantedAt: string | null;
 }
 
-/** JoinRequestController rows: somebody asking for an account in the games' own sign-in. */
-export interface JoinRequest {
-  id: number;
-  username: string;
-  displayName: string;
-  message: string | null;
-  status: 'PENDING' | 'APPROVED' | 'REFUSED';
-  requestedAt: string;
-  decidedByName: string | null;
-  decidedAt: string | null;
-}
-
 /** RoleProxyController.RoleSummary (GET /api/admin/roles). */
 export interface RoleSummary {
   name: string;
@@ -331,19 +319,6 @@ export class GamesApiService {
       { targetCasdoorId: casdoorId, gameSlug: slug },
       { withCredentials: true },
     );
-  }
-
-  /** People waiting for an account in the games realm. 404: this portal takes no requests. */
-  joinRequests(): Observable<JoinRequest[]> {
-    return this.http.get<JoinRequest[]>(this.url('/mod/join-requests'), { withCredentials: true });
-  }
-
-  decidedJoinRequests(): Observable<JoinRequest[]> {
-    return this.http.get<JoinRequest[]>(this.url('/mod/join-requests/decided'), { withCredentials: true });
-  }
-
-  decideJoinRequest(id: number, decision: 'let-in' | 'refuse'): Observable<JoinRequest> {
-    return this.http.post<JoinRequest>(this.url(`/mod/join-requests/${id}/${decision}`), {}, { withCredentials: true });
   }
 
   /** Probe the bundle document so a gateway refusal (403 + X-Resource-Denied)
