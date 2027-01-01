@@ -200,14 +200,11 @@ func _strolls_in_vr() -> void:
 	var after: Vector3 = local.get("pos")
 	almost(before.distance_to(after), 60 * 0.014 * 2.0, "the stick walks them", 0.05)
 	ok(eye.distance_to(rig.position) >= 0.0, "with their whole space")
-	room.get("_comfort").set("smooth_turning", false)
 	room.call("stroll", Vector2.ZERO, Vector2(1, 0), 0.0, 0.014)
 	var facing: float = local.get("yaw")
 	_wear(room, person)
 	ok((local.get("pos") as Vector3).distance_to(after) < 0.02, "turning leaves them where they are")
 	almost(angle_difference(facing, local.get("yaw")), -deg_to_rad(30), "but looking elsewhere", 0.01)
-	# The figure goes up once they have stopped turning, not during the turn.
-	room.call("stroll", Vector2.ZERO, Vector2.ZERO, 0.0, 0.014)
 	var figure: Node3D = room.get_node("SelfView")
 	ok(figure.position.distance_to((local.get("pos") as Vector3) + Vector3(0, 0.86, 0)) < 1.4, "their mirror figure comes along")
 	for i in 900:
