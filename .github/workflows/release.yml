@@ -438,6 +438,9 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
           SKIP: ${{ steps.exists.outputs.skip }}
           PUBLISHED_DIGEST: ${{ steps.exists.outputs.digest }}
+          # The skipped-push branch names the image from IMAGE_NAME; without it
+          # here a re-run after a failed signing step stops at the repository check.
+          IMAGE_NAME: ${{ env.IMAGE_PREFIX }}/${{ matrix.component }}
           EXPECTED_TAGS: ${{ steps.meta.outputs.tags }}
           MOVE_LATEST: ${{ steps.meta.outputs.move_latest }}
         run: |

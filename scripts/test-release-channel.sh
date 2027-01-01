@@ -679,6 +679,13 @@ has "overwrite guard fails closed on an unknown error" 'cannot tell whether $ref
 has "signref keeps the :latest literal" 'if "latest" in tags and ("-" in (os.environ.get("VERSION") or "-")'
 has "signref compares pushed and computed tags" 'EXPECTED_TAGS: ${{ steps.meta.outputs.tags }}'
 has "signref also runs when the push was skipped" "if: steps.build.outcome == 'success' || steps.exists.outputs.skip == 'true'"
+python3 - "$workflow" <<'PY' && ok "workflow: signref gets this leg's IMAGE_NAME (a skipped push signs the right image)" || bad "workflow: signref has no IMAGE_NAME in its env (a re-run after a failed signing step cannot repair)"
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+start = next(i for i, l in enumerate(lines) if l.strip() == "id: signref")
+end = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |")
+sys.exit(0 if any(l.strip() == "IMAGE_NAME: ${{ env.IMAGE_PREFIX }}/${{ matrix.component }}" for l in lines[start:end]) else 1)
+PY
 has "signref gets the published digest from the overwrite guard" 'PUBLISHED_DIGEST: ${{ steps.exists.outputs.digest }}'
 has "the overwrite guard hands on the digest it measured" 'echo "digest=sha256:$published" >> "$GITHUB_OUTPUT"'
 lacks "a dispatch on a published tag no longer skips signing" 'it is not rebuilt or overwritten'
