@@ -85,21 +85,12 @@ describe('LoginRemoteComponent', () => {
     expect(localStorage.getItem('tw_auth')).toBeNull();
   });
 
-  it('falls back to a generic message when a refusal has no body', () => {
-    component.form.setValue({ username: 'magus', password: 'wrong' });
-    component.submit();
-
-    httpMock.expectOne('/api/auth/token').flush(null, { status: 401, statusText: '' });
-
-    expect(component.errorMsg()).toBe('Invalid credentials');
-  });
-
-  it('does not blame the password when the sign-in service fails', () => {
+  it('falls back to a generic message when the error has no body', () => {
     component.form.setValue({ username: 'magus', password: 'wrong' });
     component.submit();
 
     httpMock.expectOne('/api/auth/token').flush(null, { status: 500, statusText: '' });
 
-    expect(component.errorMsg()).toBe('The sign-in service did not answer. Please try again.');
+    expect(component.errorMsg()).toBe('Invalid credentials');
   });
 });

@@ -202,8 +202,6 @@ export class LoginRemoteComponent {
         // 403 is Casdoor's "forbidden to sign in": not let in yet, or blocked since (decision 030).
         this.errorMsg.set(err.status === 403
           ? 'This account cannot sign in yet. A moderator has to let it in.'
-          : err.status === 429 ? 'Too many tries. Please wait a minute.'
-          : err.status === 0 || err.status >= 500 ? 'The sign-in service did not answer. Please try again.'
           : err.error?.msg ?? err.error?.message ?? 'Invalid credentials');
         this.loading.set(false);
       },
